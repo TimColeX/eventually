@@ -94,6 +94,14 @@
     this.needsLocationAsk = opts.needsLocationAsk || null;  // () -> bool, SYNCHRONOUS (see _rotate)
     this.onLocationAsk = opts.onLocationAsk || null;    // () -> void (highlight the place button, once the clip plays)
     this.getFreeGreeting = opts.getFreeGreeting || null;  // () -> Promise<{url,text}|null> (cached EL greeting, Free)
+    /* PLUS-ONLY SHOW (admin switch, OFF by default). `isLocked()` is true when the full
+       two-host show is reserved for Plus and this listener isn't on Plus or a trial. A
+       locked listener gets the short cached free greeting, then the music bed: no
+       briefing, no city segments, no hand-off promising what won't come. `onLocked(why,
+       city)` lets the app offer the trial ('greeting' = after the greeting, 'switch' = a
+       city was picked). Both default to "never locked", so nothing changes unless wired. */
+    this.isLocked = opts.isLocked || null;        // () -> bool, SYNCHRONOUS
+    this.onLocked = opts.onLocked || null;        // (why, city) -> void
     this.getVoiceSettings = opts.getVoiceSettings || null;  // () -> { rate, pitch } (admin-tunable)
     // Voices can load asynchronously; refresh the best-voice pick when they arrive.
     if ('speechSynthesis' in global && global.speechSynthesis.addEventListener) {
@@ -297,6 +305,13 @@
     this._switchAt = Date.now();                   // the dwell is measured from the tap itself
     ealog('switch → ' + city + ' (speaking=' + this.speaking + ' hold=' + this._musicHold + ' clip=' + this._premiumPlaying + ')');
     if (!this.speaking && !this._musicHold) { ealog('  ignored: host is stopped'); return; }
+    /* Plus-only show, locked listener: a new city doesn't start a briefing (that's the
+       Plus show). Whatever is playing — the greeting or the music bed — carries on, and
+       the app decides whether to offer the trial for that city. */
+    if (this._locked()) {
+      if (this.onLocked) { try { this.onLocked('switch', city || this._focusCity || null); } catch (e) {} }
+      return;
+    }
     this._gen++;                                 // invalidate ANY in-flight generation for the old city (#4)
     clearTimeout(this._replayTimer); this._replayTimer = null;   // cancel any pending continuous-radio replay
     this._cycleIdx = 0; this._cityQueue = null; this._cityLoaded = false; this._weatherSaid = false; this._laterSaid = false; this._bridgeSaid = false;          // a new city gets the full unfolding show again
@@ -618,6 +633,11 @@
 
   // Admin flips the whole app between single-host and two-host conversation mode.
   AIHost.prototype.setTwoHost = function (on, names) { this.twoHost = !!on; this._hostNames = names || null; };
+  // Plus-only show: is this listener locked out of the full two-host show right now?
+  AIHost.prototype._locked = function () {
+    if (!this.twoHost || !this.isLocked) return false;
+    try { return !!this.isLocked(); } catch (e) { return false; }
+  };
 
   // Update the caption (no audio). Renders the line as word spans so it can scroll
   // and highlight the current word in sync with the narration. Shared by line
@@ -818,6 +838,28 @@
     // very first word — a cached stinger covers synth latency at the start). Free = the
     // browser-voice show. getBriefing() resolves null for Free → the free show runs.
     if (this.speaking && this.getBriefing) {
+      /* PLUS-ONLY SHOW, LOCKED LISTENER: welcome (unless the splash spoke it) → the short
+         cached free greeting ("N events near you" + the Plus line) → music bed. Then the
+         app offers the trial. Never the briefing, never the browser voice. */
+      if (this.twoHost && !this._openerDone && this._locked()) {
+        this._openerDone = true;
+        this._identCity = null; this._bridgeNext = false;
+        this._setBuffering(true);
+        const lockedGen = this._gen;
+        const greet = function () {
+          if (lockedGen !== self._gen || !self.speaking) return;
+          if (self.onLocked) { try { self.onLocked('greeting', null); } catch (e) {} }
+          self._playFreeGreeting();
+        };
+        if (this._needsWelcome() && this.getWelcome) {
+          this.getWelcome().then(function (w) {
+            if (lockedGen !== self._gen || !self.speaking) return;
+            if (w && w.url) { self._setBuffering(false); self._audioSpeak(w.url, w.text, greet, true, { text: w.text, kind: 'greeting', lang: 'en-US' }); }
+            else greet();
+          }).catch(greet);
+        } else greet();
+        return;
+      }
       // TWO-HOST mode: the show is ONE cached two-host conversation for everyone. Open
       // with the official welcome (unless the splash spoke it), then play the
       // conversation once and settle to music. Fallback on failure = silent + music
@@ -1137,7 +1179,7 @@
   AIHost.prototype._endFreeIntro = function () {
     /* Before settling onto the bed, hand off — but only when something really is coming,
        and only once per block (_playBridge calls back in here when its clip ends). */
-    if (this.twoHost && this.getBridgeSeg && !this._bridgeSaid && this.speaking) {
+    if (this.twoHost && this.getBridgeSeg && !this._bridgeSaid && this.speaking && !this._locked()) {
       const next = this._nextKind();
       if (next) { this._playBridge(next); return; }
     }
@@ -1195,6 +1237,7 @@
   AIHost.prototype._scheduleCycle = function () {
     clearTimeout(this._replayTimer); this._replayTimer = null;
     if (!this.twoHost) return;
+    if (this._locked()) return;                            // Plus-only show: a locked listener gets music only
     const gap = this.CYCLE_GAPS[this._cycleIdx];
     if (gap == null) return;                               // out of cycles → music only, no more talking
     const self = this;
@@ -1208,6 +1251,7 @@
   AIHost.prototype._radioCycle = function () {
     clearTimeout(this._replayTimer); this._replayTimer = null;
     if (!this._musicHold || !this.twoHost) return;         // user acted → cancel
+    if (this._locked()) return;                            // Plus-only show: nothing more for a locked listener
     const self = this, myGen = this._gen;
     const start = function (segs) {
       if (!self._musicHold || myGen !== self._gen) return;  // user acted while we fetched
@@ -1550,7 +1594,9 @@
     if (this._musicHold) return this._musicPause();      // free: music bed playing → stop the music
     // Fully stopped. Free with the intro already played this session → just resume the
     // music bed (don't replay the intro). Otherwise start the show/intro.
-    if (this._freeMode && this._introDone) return this._musicResume();
+    // …unless this was the Plus-only show's locked greeting and the listener has since
+    // unlocked it (started the trial): then Play starts the real show.
+    if (this._freeMode && this._introDone && !(this.twoHost && !this._locked())) return this._musicResume();
     this.play();
   };
   // Music-only controls (free tier, after the intro).

@@ -36,6 +36,10 @@
              // stays intact; the UI shows a waitlist instead of upgrade/trial CTAs. Admin
              // re-enables Plus later via app_config.config.plus.comingSoon === false.
              plusComingSoon: true,
+             // PLUS-ONLY SHOW (Admin → Subscriptions, OFF by default): the full two-host
+             // show for Plus + trial only; free hears the short greeting, then music. Only
+             // takes effect once Plus is live (plusComingSoon false) — see showLocked().
+             plusOnlyShow: false, trialDays: null,
              pinned: [], hiddenCities: [], hiddenEvents: [], _hidEv: {}, _hidCity: {} };
   function applyHidden() {
     RT._hidEv = {}; (RT.hiddenEvents || []).forEach(function (id) { RT._hidEv[id] = 1; });
@@ -480,7 +484,10 @@
         peek: !!(opts && opts.peek) };
       // TWO-HOST mode → ONE cached conversation for EVERYONE (free + Plus), fetched
       // with the anon key (no Plus token needed).
-      if (RT.twoHost) return window.EventuallyHostVoice.getConversation(base);
+      if (RT.twoHost) {
+        if (showLocked()) return Promise.resolve(null);       // Plus-only show: belt and braces (aihost.js never asks)
+        return window.EventuallyHostVoice.getConversation(base);
+      }
       // Single-host mode → Plus only (free tier gets the brief greeting instead).
       if (!P.get().plus) return Promise.resolve(null);
       const interests = (P.effectiveInterests(D.getById) || []).slice(0, 3);
@@ -544,6 +551,9 @@
       const full = !freeIntroPlayed; freeIntroPlayed = true;
       return window.EventuallyHostVoice.getFreeGreeting({ part: part, lang: P.get().language || 'en', count: nearCount(), full: full });
     },
+    // Plus-only show (Admin switch, off by default): see showLocked().
+    isLocked: function () { return showLocked(); },
+    onLocked: function (why) { if (why === 'greeting') maybeShowOffer(); },
     // The official "Welcome to Eventually…" opener. The Host plays this FIRST (both
     // tiers) unless the launch splash already spoke it this session — same cached clip,
     // so no extra ElevenLabs cost. Returns null when voice isn't available.
@@ -642,6 +652,9 @@
     if (aiHost && aiHost.setFocusCity) aiHost.setFocusCity(city);
     if (aiHost && aiHost.setExploring) aiHost.setExploring(isExploringNow(), (homeLoc() || {}).city || null);
     if (!city || city === prevCity || !aiHost) return;
+    // Plus-only show, locked listener: a new city gets no briefing (and no "new briefing"
+    // cue on Play, which would promise one). A city far from home is a trip → offer Plus.
+    if (showLocked()) { maybeTripOffer(loc); return; }
     // "Active" = narrating OR holding on the music bed after a show settled. In BOTH cases
     // flow into the new city's briefing (switchLocation handles the music-hold restart).
     // Only a FULLY stopped/paused Host gets the tap cue — otherwise selecting a city right
@@ -658,6 +671,46 @@
     }
   }
   function homeLoc() { return P.get().location || null; }
+
+  /* ---------- Plus-only show (Admin → Subscriptions, OFF by default) ----------
+     When on, the full two-host show is for Plus + trial members. Everyone else hears
+     the short cached greeting, then music, and is offered the trial at two moments:
+     after pressing Play, and when they look at a city far from home (a trip).
+     Search, the globe and event pages are NEVER locked. Only takes effect once Plus is
+     live (`plusComingSoon` off) — locking the show while nobody can get Plus would just
+     take it away. Client-side gate: the conversation is still fetchable with the anon
+     key, which is acceptable because it is cached and shared (no per-user cost). */
+  function plusNow() { return !!((subState && subState.is_plus) || (acctEnabled() && P.get().plus)); }
+  function showLocked() { return !!(RT.plusOnlyShow && !RT.plusComingSoon && RT.twoHost && !plusNow()); }
+  // What to offer: the free trial while it's still available to this person (a signed-out
+  // visitor counts — they sign in on the way), else paid Plus once checkout exists, else nothing.
+  function plusOfferLabel() {
+    if (RT.trialDays && !(subState && subState.trial_used)) return 'Try free for ' + RT.trialDays + ' days';
+    return billingEnabled() ? 'Get Plus' : null;
+  }
+  // After a locked Play: once per session.
+  function maybeShowOffer() {
+    if (!showLocked()) return;
+    const label = plusOfferLabel(); if (!label) return;
+    try { if (sessionStorage.getItem('ev_plusOffer') === '1') return; sessionStorage.setItem('ev_plusOffer', '1'); } catch (e) {}
+    track('plus_offer_play');
+    window.EventuallyToast('The full AI radio show for your area is on Eventually Plus.', 9000,
+      { label: label, onTap: function () { track('plus_offer_tap_play'); goPlus(); } });
+  }
+  // A city at least TRIP_KM from home is a trip. Needs a home to compare with; at most
+  // once a day, so hopping round the globe doesn't nag.
+  const TRIP_KM = 100;
+  function maybeTripOffer(loc) {
+    const home = homeLoc();
+    if (!loc || !loc.city || !home || home.lat == null || loc.lat == null) return;
+    if (haversineKm(home.lat, home.lon, loc.lat, loc.lon) < TRIP_KM) return;
+    const label = plusOfferLabel(); if (!label) return;
+    const today = new Date().toISOString().slice(0, 10);
+    try { if (localStorage.getItem('ev_tripOffer') === today) return; localStorage.setItem('ev_tripOffer', today); } catch (e) {}
+    track('plus_offer_trip', loc.city);
+    window.EventuallyToast('Planning a trip to ' + loc.city + '? Eventually Plus plays the full AI radio show for it.', 9000,
+      { label: label, onTap: function () { track('plus_offer_tap_trip', loc.city); goPlus(); } });
+  }
   // Exploring = the Host is focused on a place other than the user's home.
   function isExploringNow() {
     const home = homeLoc(), a = activeBriefingLocation;
@@ -2929,7 +2982,7 @@
       // talking in the old language, and there was no obvious way to hear the new one. If the
       // Host is live, restart it on the current city so the change is immediate.
       const live = aiHost && aiHost.isActive && aiHost.isActive();
-      if (live && lang.dataset.lang !== prevLang) {
+      if (live && lang.dataset.lang !== prevLang && !showLocked()) {
         const where = (activeBriefingLocation && activeBriefingLocation.city) || (homeLoc() || {}).city || null;
         // A language switch always needs a fresh script + synthesis (~30s), so say so rather
         // than leaving the listener with silence and music wondering if it broke.
@@ -4193,6 +4246,8 @@
         RT.twoHost = !!(cfg.aiHost && cfg.aiHost.hostMode === 'two');
         // Admin can re-enable Plus later by setting plus.comingSoon = false.
         if (cfg.plus && typeof cfg.plus.comingSoon === 'boolean') RT.plusComingSoon = cfg.plus.comingSoon;
+        RT.plusOnlyShow = !!(cfg.plus && cfg.plus.showPlusOnly === true);
+        RT.trialDays = (cfg.trial && cfg.trial.enabled !== false && cfg.trial.days > 0) ? cfg.trial.days : null;
         if (cfg.publishing) RT.publishing = cfg.publishing;      // limits + contact email for the publishing wall
         if (aiHost.setTwoHost) aiHost.setTwoHost(RT.twoHost, {
           h1: (cfg.aiHost && cfg.aiHost.host1 && cfg.aiHost.host1.name) || 'Ethan',

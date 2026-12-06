@@ -747,6 +747,16 @@
       return sb.from('app_config').update({ config: c, updated_at: new Date().toISOString() }).eq('id', 1);
     });
   }
+  // Like patchConfig, but MERGES `fields` into config.plus (read fresh) instead of
+  // replacing it — plus{} holds the price AND the launch switches, saved from two
+  // different forms. `extra` = other top-level keys to replace in the same write.
+  function patchPlus(fields, extra) {
+    return sb.from('app_config').select('config').eq('id', 1).maybeSingle().then(function (r) {
+      const cur = (r.data && r.data.config) || {};
+      const c = Object.assign({}, cur, extra || {}, { plus: Object.assign({}, cur.plus || {}, fields) });
+      return sb.from('app_config').update({ config: c, updated_at: new Date().toISOString() }).eq('id', 1);
+    });
+  }
   /* ================= AI POSTER INTAKE =======================================
      An organiser who already has a poster says "I'll do it later" and never comes
      back. The form was never the obstacle — doing the work twice is. So we take the
@@ -2884,6 +2894,18 @@
       }
       html += '</div>';
 
+      // --- launch switches (both OFF until the owner launches Plus) ---
+      // plus.comingSoon: the app's code default is TRUE ("coming soon" + waitlist), so an
+      // absent key means not live. plus.showPlusOnly: the full two-host show for Plus +
+      // trial only; it does nothing while Plus is still "coming soon" (app.js showLocked).
+      const pl = cfg.plus || {};
+      const plusLive = pl.comingSoon === false;
+      html += '<div class="ad-sec"><h2>Plus launch switches</h2>' +
+        '<p class="ad-hint">Both stay OFF until launch day. Before turning them on: the Lemon Squeezy checkout link is in <code>config.js</code>, the payment webhook is deployed, and the AI Host model is the paid Fish voice (<code>s2.1-pro</code>).</p>' +
+        '<label class="ad-toggle"><input type="checkbox" id="pl-live"' + (plusLive ? ' checked' : '') + '> Plus is live <span class="ad-muted">— shows the free-trial and upgrade buttons instead of "Coming soon" + waitlist</span></label>' +
+        '<label class="ad-toggle"><input type="checkbox" id="pl-only"' + (pl.showPlusOnly === true ? ' checked' : '') + '> AI show for Plus only <span class="ad-muted">— free listeners hear a short greeting, then music, and are offered the trial. Search and the globe stay free. Has no effect until "Plus is live" is on.</span></label>' +
+        '<div><button class="ad-save" id="pl-save">Save launch switches</button><span class="ad-saved" id="pl-saved"></span></div></div>';
+
       // --- trial policy editor ---
       html += '<div class="ad-sec"><h2>Free trial settings</h2>' +
         '<p class="ad-hint">Tune the Eventually Plus free trial with no code change — duration, availability, promotional window and messaging. Applies to new trials on next app load.</p>' +
@@ -2904,6 +2926,20 @@
 
       body.innerHTML = html;
 
+      const plBtn = document.getElementById('pl-save');
+      if (plBtn) plBtn.onclick = function () {
+        const live = document.getElementById('pl-live').checked;
+        const only = document.getElementById('pl-only').checked;
+        if (live && !confirm('Turn Plus on? Everyone will see the free-trial and upgrade buttons on their next app load.')) return;
+        plBtn.disabled = true;
+        patchPlus({ comingSoon: !live, showPlusOnly: only }).then(function (r) {
+          plBtn.disabled = false;
+          const el = document.getElementById('pl-saved');
+          if (r.error) { el.textContent = 'Error: ' + r.error.message; el.style.color = '#b3402a'; }
+          else { el.textContent = 'Saved ✓ — applies on next app load'; el.style.color = '#3a7d44'; }
+        });
+      };
+
       const saveBtn = document.getElementById('tr-save');
       if (saveBtn) saveBtn.onclick = function () {
         const trial = {
@@ -2916,9 +2952,10 @@
           endAt:             fromLocalInput(document.getElementById('tr-end').value),
           message:           document.getElementById('tr-txt').value
         };
-        const plus = { priceMonthly: parseFloat(document.getElementById('tr-price').value) || 0 };
+        // patchPlus MERGES into the stored plus{} (read fresh) — it also holds the launch
+        // switches, which a bare { priceMonthly } would wipe.
         saveBtn.disabled = true;
-        patchConfig({ trial: trial, plus: plus }).then(function (r) {
+        patchPlus({ priceMonthly: parseFloat(document.getElementById('tr-price').value) || 0 }, { trial: trial }).then(function (r) {
           saveBtn.disabled = false;
           const el = document.getElementById('tr-saved');
           if (r.error) { el.textContent = 'Error: ' + r.error.message; el.style.color = '#b3402a'; }

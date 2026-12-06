@@ -1055,6 +1055,14 @@ body {
    be dead. Only this variant takes taps back, and only while it is shown. */
 .toast.has-act { display: inline-flex; align-items: center; gap: 14px; padding-right: 8px; }
 .toast.has-act.show { pointer-events: auto; }
+/* ⚠️ A fixed box at `left: 50%` shrinks to fit HALF the viewport, so on a phone a longer
+   message with a button became a tall, word-per-line column. Give it the real width, and
+   below 560px stack the button under the text, full width, as a proper tap target. */
+.toast.has-act { width: max-content; max-width: min(92vw, 560px); line-height: 1.4; }
+@media (max-width: 560px) {
+  .toast.has-act { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px; }
+  .toast.has-act .toast-act { padding: 9px 13px; font-size: 13px; }
+}
 .toast-act {
   flex: none; cursor: pointer; font-family: var(--font); font-size: 12.5px; font-weight: 700;
   padding: 7px 13px; border-radius: 9px; white-space: nowrap;
