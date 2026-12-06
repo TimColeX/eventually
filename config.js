@@ -15,11 +15,18 @@
 window.EVENTUALLY_CONFIG = {
   supabaseUrl: 'https://gpsetmqivzchlvyrcgld.supabase.co',
   supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdwc2V0bXFpdnpjaGx2eXJjZ2xkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI1MDM2NzcsImV4cCI6MjA5ODA3OTY3N30.a0BB-FQDh5NKFvgxeSgJ3YmeN_HYOWGLOJza29wW8KI',
-  // Billing (Lemon Squeezy). Leave blank to keep the mock Plus toggle.
-  // Fill these in once your store + products exist (see backend/SETUP-BILLING.md).
+  // Billing: Stripe Payment Links + Managed Payments (src/billing.js). These are PUBLIC
+  // customer links, safe to commit; every secret key lives in Supabase Secrets.
+  // LIVE links stay EMPTY until launch day. Filling plusCheckoutUrl turns paid
+  // checkout on for everyone (the "Plus is live" Admin switch still gates the buttons).
+  // The live link itself is recorded in the PRIVATE backend notes, not here.
   billing: {
-    plusCheckoutUrl: '',      // Lemon Squeezy "Eventually Plus" subscription checkout URL
-    featureCheckoutUrl: '',   // one-off "Feature this event" product checkout URL
+    plusCheckoutUrl: '',      // LIVE "Eventually Plus" Payment Link (C$7.99/month)
+    portalUrl: '',            // LIVE customer-portal login link (billing.stripe.com/p/login/…)
+    // SANDBOX links: used ONLY on a device opened with ?billingtest=1 (see billing.js).
+    testPlusCheckoutUrl: 'https://buy.stripe.com/test_fZucMY185cuz3HG4cz7Zu01',
+    testPortalUrl: 'https://billing.stripe.com/p/login/test_4gM5kwdURfGLemk5gD7Zu00',
+    featureCheckoutUrl: '',   // one-off "Feature this event" checkout (not on Stripe yet)
     freeFeaturesPerMonth: 3   // hybrid: free features/month for Plus members
   },
   // AI Host premium voice (Plus-only). Set host.elevenlabs false to keep everyone on the

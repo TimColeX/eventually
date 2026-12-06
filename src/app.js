@@ -41,6 +41,10 @@
              // takes effect once Plus is live (plusComingSoon false) — see showLocked().
              plusOnlyShow: false, trialDays: null,
              pinned: [], hiddenCities: [], hiddenEvents: [], _hidEv: {}, _hidCity: {} };
+  // Stripe TEST MODE on this device (?billingtest=1, see billing.js): Plus is shown as
+  // live HERE ONLY, so the owner can run a sandbox purchase end to end.
+  function billingTest() { return !!(window.EventuallyBilling && window.EventuallyBilling.testMode); }
+  if (billingTest()) RT.plusComingSoon = false;
   function applyHidden() {
     RT._hidEv = {}; (RT.hiddenEvents || []).forEach(function (id) { RT._hidEv[id] = 1; });
     RT._hidCity = {}; (RT.hiddenCities || []).forEach(function (c) { RT._hidCity[String(c).toLowerCase()] = 1; });
@@ -3764,6 +3768,7 @@
       const btn = body.querySelector('.plus-cta');
       if (btn) btn.addEventListener('click', function () {
         const act = this.dataset.act;
+        if (act === 'portal') { closeModal(); window.EventuallyBilling.openPortal(user && user.email); return; }
         if (act === 'cancel') { closeModal(); return cancelPlusFlow(); }
         if (act === 'resume') { closeModal(); return resumePlusFlow(); }
         if (act === 'none') return;
@@ -3905,7 +3910,15 @@
     }
   }
   // The Plus panel CTA: { label, act }. act ∈ trial | cancel | resume | buy | demo | none.
+  /* A PAID Stripe subscription is managed in Stripe's customer portal, NOT by our
+     cancel/resume RPCs: those only change our database, and Stripe would go on
+     charging the card. The no-card trial (provider 'none') keeps the in-app buttons. */
+  function paidStripe(s) {
+    return !!(s && s.provider === 'stripe' && (s.state === 'active' || s.state === 'canceling') &&
+              window.EventuallyBilling && window.EventuallyBilling.hasPortal);
+  }
   function plusButton(s) {
+    if (paidStripe(s))           return { label: 'Manage billing', act: 'portal' };
     if (s && (s.state === 'trial_canceling' || s.state === 'canceling')) return { label: 'Resume Plus', act: 'resume' };
     if (s && s.is_plus)          return { label: 'Cancel Plus', act: 'cancel' };
     if (s && s.trial_available)  return { label: 'Start ' + (s.trial_days || 3) + '-day free trial', act: 'trial' };
@@ -3930,7 +3943,8 @@
   // Fine print under the CTA.
   function plusFineLine(s) {
     if (s && s.trial_available)  return 'No charge during your trial. Cancel anytime.';
-    if (s && s.is_plus)          return billingEnabled() ? 'Manage billing from your email receipts.' : 'No payment is taken in this build.';
+    if (paidStripe(s))           return 'Cancel, change your card or see invoices in Manage billing (sign in with the email you paid with).';
+    if (s && s.is_plus)          return billingEnabled() ? 'No charge during your trial. Cancel anytime.' : 'No payment is taken in this build.';
     if (!s || !billingEnabled()) return 'No payment is taken in this build.';
     return '';
   }
@@ -3942,6 +3956,31 @@
     applyMonetization(); renderMenuTrigger();
     if (profileEl.classList.contains('open')) renderProfile();
     scheduleTrialReminder(s);
+  }
+  /* BACK FROM STRIPE CHECKOUT. The Payment Link's after-payment URL is
+     https://eventually-app.com/?plus=thanks. The webhook usually lands within seconds,
+     so poll briefly until the account flips to Plus, then say so. The marker is read
+     once and stripped from the address bar so a reload doesn't repeat it. */
+  let _plusThanks = false;
+  try {
+    if (new URLSearchParams(location.search).get('plus') === 'thanks') {
+      _plusThanks = true;
+      const u = new URL(location.href); u.searchParams.delete('plus');
+      history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+    }
+  } catch (e) {}
+  function pollPlusAfterCheckout() {
+    if (!_plusThanks) return;
+    _plusThanks = false;
+    let tries = 0;
+    setTimeout(function tick() {
+      if (tries === 0) window.EventuallyToast('Thanks! Switching on Eventually Plus…', 6000);
+      refreshSubscription().then(function (s) {
+        if (s && s.is_plus) { window.EventuallyToast('Eventually Plus is on. Press ▶ for the full show.', 6000); return; }
+        if (++tries < 10) setTimeout(tick, 3000);
+        else window.EventuallyToast('Your payment is still being confirmed. If Plus isn\'t on in a few minutes, email info@eventually-app.com.', 9000);
+      });
+    }, 1500);
   }
   // Fetch the authoritative status (called after sign-in and on demand).
   function refreshSubscription() {
@@ -3981,9 +4020,11 @@
       }
       applySub(s);
       if (s.is_plus) { openPlus(); return; }
-      if (s.trial_available) { startTrialFlow(); return; }
+      // Test device: straight to the sandbox checkout. Starting the real trial here would
+      // spend the owner's one trial and never reach the checkout being tested.
+      if (s.trial_available && !billingTest()) { startTrialFlow(); return; }
       if (billingEnabled()) {
-        window.EventuallyToast('Opening secure checkout…');
+        window.EventuallyToast(billingTest() ? 'Opening Stripe TEST checkout (sandbox)…' : 'Opening secure checkout…');
         window.EventuallyBilling.startPlusCheckout({ id: user.id, email: user.email });
         return;
       }
@@ -4177,6 +4218,7 @@
         if (place.classList.contains('open')) rerenderPlace();
         window.EventuallyToast('Signed in' + (user.name ? ' — welcome, ' + user.name + '.' : '.'));
         if (pendingAction) { const a = pendingAction; pendingAction = null; a(); }
+        pollPlusAfterCheckout();          // back from Stripe checkout (?plus=thanks)
         // First-time users: ask for display name / city / phone (once).
         // Only when the column exists AND is false (avoids prompting before the
         // 07_profile_fields.sql migration is run).
@@ -4246,6 +4288,7 @@
         RT.twoHost = !!(cfg.aiHost && cfg.aiHost.hostMode === 'two');
         // Admin can re-enable Plus later by setting plus.comingSoon = false.
         if (cfg.plus && typeof cfg.plus.comingSoon === 'boolean') RT.plusComingSoon = cfg.plus.comingSoon;
+        if (billingTest()) RT.plusComingSoon = false;              // Stripe test device (billing.js)
         RT.plusOnlyShow = !!(cfg.plus && cfg.plus.showPlusOnly === true);
         RT.trialDays = (cfg.trial && cfg.trial.enabled !== false && cfg.trial.days > 0) ? cfg.trial.days : null;
         if (cfg.publishing) RT.publishing = cfg.publishing;      // limits + contact email for the publishing wall

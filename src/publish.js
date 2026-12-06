@@ -298,7 +298,9 @@
      one-off checkout. Moved here with the form; it used to sit in app.js. */
   function settleFeature(evt) {
     const B = global.EventuallyBilling;
-    if (!B || !B.enabled || !A.claimFreeFeature) return;
+    // featureEnabled, not just enabled: Plus checkout can exist (Stripe) before any
+    // "Feature this event" product does, and this would then promise a checkout it can't open.
+    if (!B || !B.enabled || !B.featureEnabled || !A.claimFreeFeature) return;
     A.claimFreeFeature(evt.id).then(function (res) {
       if (res && res.ok) {
         toast('Featured with Plus — ' + res.remaining + ' free left this month.', 4000);
