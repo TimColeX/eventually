@@ -3538,7 +3538,10 @@
        that explains what Eventually is. */
     h += '<button class="dd-item" data-act="about">About</button>';
     if (RT.plusComingSoon) h += '<button class="dd-item" data-act="plus">Eventually Plus</button>';
-    else if (!p.plus) h += '<button class="dd-item" data-act="plus">Get Eventually Plus</button>';
+    /* Members need a way back to the Plus panel too: it holds "Manage billing" (paid,
+       Stripe portal) and "Cancel Plus" (trial). Hiding the item once you had Plus left
+       members with no route to cancel. Found in the first sandbox purchase, 2026-12-06. */
+    else h += '<button class="dd-item" data-act="plus">' + (p.plus ? 'Manage Plus' : 'Get Eventually Plus') + '</button>';
     if (user) h += '<div class="dd-sep"></div><button class="dd-item dd-muted" data-act="signout">Sign Out</button>';
     dropdown.innerHTML = h;
   }
