@@ -22,6 +22,24 @@ Set-Location -Path $PSScriptRoot
 Write-Host ""
 Write-Host "1/4  Checking what changed..." -ForegroundColor Cyan
 git add -A
+
+# Guard: never publish a database dump. This repo IS the public website, and a dump
+# carries users' names, emails and phone numbers. .gitignore is the first line of
+# defence; this catches whatever it misses (a renamed zip, an archive in a subfolder).
+# Added after eventually-db-backup.zip went public this way on 2026-11-02.
+$suspect = git diff --cached --name-only --diff-filter=A | Where-Object {
+  $_ -match '\.(sql|dump|backup)(\.gz)?$' -or
+  ($_ -match '\.(zip|gz|7z|tar|tgz)$' -and $_ -match '(backup|dump|db|data|schema)')
+}
+if ($suspect) {
+  git reset -q -- $suspect
+  Write-Host ""
+  Write-Host "STOPPED - these look like database dumps and must never be published:" -ForegroundColor Red
+  $suspect | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+  Write-Host "Move them out of the website folder, then run publish again." -ForegroundColor Red
+  exit 1
+}
+
 $changes = git status --porcelain
 if (-not $changes) {
   Write-Host "Nothing to publish - everything is already live." -ForegroundColor Yellow
