@@ -35,8 +35,13 @@ on:
     # 💡 The manual "Run workflow" button below is the answer to "I just approved an
     # event and want it on the city page now" — that was the real argument for 4-hourly.
     - cron: '30 */8 * * *'     # 00:30 / 08:30 / 16:30 UTC
-  workflow_dispatch: {}        # plus a manual "Run workflow" button — use it after
+  workflow_dispatch:           # plus a manual "Run workflow" button — use it after
                                # approving an event you want on its city page now
+    inputs:
+      full:
+        description: 'Re-read every event instead of only what changed (normally automatic once a week)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write              # required so the job can push the rebuilt pages
@@ -55,6 +60,19 @@ jobs:
         with:
           node-version: '22'
 
+      # 💡 THE ROWS FROM THE PREVIOUS RUN, so this one fetches only what changed — the
+      # second half of the egress fix above. See loadRows() in tools/build-city-pages.js.
+      # A unique key per run is how actions/cache stores a fresh copy each time (keys are
+      # immutable); restore-keys picks up the newest earlier one. A miss — first run, or the
+      # cache evicted after 7 days unused — just means one full read, never a wrong page.
+      # The cache holds only approved public event rows, the same data the pages print.
+      - name: Restore previous event rows
+        uses: actions/cache@v6
+        with:
+          path: .cache
+          key: city-pages-rows-${{ github.run_id }}
+          restore-keys: city-pages-rows-
+
       - name: Generate city pages
         # The anon key is the same public key already shipped in the frontend — it only
         # grants read access to approved events. Add a repo secret to override it.
@@ -67,7 +85,7 @@ jobs:
         # now clear the bar where 204 did, and leaving --top=200 would have PRUNED four
         # existing pages and published none of the new ones: the opposite of the intent.
         # Every city that clears the bar gets a page; the bar is the quality gate, not a rank.
-        run: node tools/build-city-pages.js
+        run: node tools/build-city-pages.js ${{ inputs.full && '--full' || '' }}
 
       - name: Commit if anything changed
         run: |

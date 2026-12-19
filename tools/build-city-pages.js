@@ -13,6 +13,7 @@
  *   node tools/build-city-pages.js --list          # analyse only, print the shortlist
  *   node tools/build-city-pages.js --list --top=80 # longer shortlist
  *   node tools/build-city-pages.js                 # write pages + sitemap
+ *   node tools/build-city-pages.js --full          # same, ignoring the row cache (see loadRows)
  *
  * The anon key is the same public key already shipped in the frontend — it grants
  * read-only access to approved events, so it is safe in CI.
@@ -265,6 +266,10 @@ function fmtWhen(iso, zone) {
  * normal case. It exists only so a broken filter cannot spin forever — and if it is ever
  * reached again, the warning says so out loud instead of quietly truncating. */
 const MAX_PAGES = 100;
+// What this run pulled from Supabase, printed at the end so the egress saving is visible
+// in the Action log rather than inferred. Counts the decoded body, i.e. an upper bound on
+// the wire size if the response was compressed.
+const fetchStats = { requests: 0, bytes: 0 };
 async function fetchAll(select, filter) {
   const out = [];
   let truncated = true;
@@ -296,7 +301,10 @@ async function fetchAll(select, filter) {
       console.warn(`   page ${page} failed (${r.status} ${err.pgCode}) — retrying`);
     }
     if (err) throw err;
-    const batch = await r.json();
+    const text = await r.text();
+    fetchStats.requests++;
+    fetchStats.bytes += Buffer.byteLength(text);
+    const batch = JSON.parse(text);
     out.push(...batch);
     if (batch.length < 1000) { truncated = false; break; }
   }
@@ -355,6 +363,182 @@ async function fetchWithOptional(select, optional, filter) {
     }
   }
   return fetchAll(present.length ? select + ',' + present.join(',') : select, filter);
+}
+
+/* ---------------------------------------------------------------------------
+ * INCREMENTAL FETCH — WHY THE BUILD NO LONGER RE-READS THE WHOLE TABLE
+ *
+ * 🔑 COST, NOT SPEED. A full read is ~60,000 rows, 15–21 MB a run (see city-pages.yml),
+ * and most of the free plan's 5 GB egress. Almost none of it has changed since the
+ * previous run eight hours earlier. So the previous run's rows are kept (the Action
+ * restores them with actions/cache; locally they sit in .cache/) and this run fetches:
+ *
+ *   1. IDS ONLY for everything that qualifies now — about 20 bytes a row instead of ~300.
+ *      This is what drops a row that was deleted, cancelled, unpublished or has ended:
+ *      it simply isn't in the list any more. Nothing else has to detect deletions.
+ *   2. FULL ROWS only where `updated_at` moved since the last run, or the row has just
+ *      come into the window (start_time beyond the previous run's horizon).
+ *   3. FULL ROWS for any listed id still unaccounted for. Should be none; it is the net
+ *      that makes the result equal to a full read even if 2 missed something.
+ *
+ * 🔑 WHY `updated_at` IS TRUSTWORTHY HERE: trg_events_geo stamps it on EVERY update to
+ * an event, and every insert/update/delete on event_sources runs sync_event_ticket(),
+ * which UPDATEs the parent event — so a price or ticket-link change bumps it too.
+ *
+ * ⚠️ THE OVERLAP: `updated_at` is the transaction's START time, so a write that began
+ * before this run and committed after it would look older than the watermark next time.
+ * Each run re-reads the 30 minutes before the previous one started; the ingest takes ~90 s.
+ *
+ * ⚠️ WHAT LIMITS THE SAVING: the ingest currently rewrites ~6,000 events every four hours
+ * whether or not anything changed (measured in the 2026-11-02 dump), and each rewrite
+ * bumps `updated_at`. So step 2 still returns ~12,000 rows a run. If the ingest skipped
+ * unchanged rows, it would be a few hundred. That fix belongs in the ingest, not here.
+ *
+ * 🛟 SAFETY: a full read still happens when there is no cache, when the columns or
+ * windows changed (SIGNATURE), every FULL_REFRESH_DAYS regardless, on --full, or if the
+ * id list comes back empty against a populated cache (a bad moment, not a real wipe).
+ * tools/test-incremental-build.js checks that incremental == full on the same data.
+ * --------------------------------------------------------------------------- */
+const CACHE_FILE = process.env.CITY_PAGES_CACHE || path.join(OUT_ROOT, '.cache', 'city-pages-rows.json');
+const FULL_REFRESH_DAYS = 7;
+const OVERLAP_MS = 30 * 60000;
+
+// One place for the qualifying filters, so the id list, the delta and a full read can
+// never disagree about which rows belong. Same `now` for every query in a run.
+function windowFilters(nowMs) {
+  const now = new Date(nowMs).toISOString();
+  const dayAgo = new Date(nowMs - 86400000).toISOString();
+  const to = new Date(nowMs + DAYS_AHEAD * 86400000).toISOString();
+  const toNative = new Date(nowMs + NATIVE_DAYS_AHEAD * 86400000).toISOString();
+  const base = `moderation=eq.approved&published=not.is.false&or=(status.is.null,status.not.in.(cancelled,canceled))`;
+  return {
+    to, toNative,
+    /* A CANCELLED EVENT MUST NOT KEEP A SEARCH-INDEXED PAGE. 719 upcoming events were
+       marked cancelled on 2026-10-01 and every one of them still had a page inviting a
+       crawler and a reader to it. `status` has been stored since 81_event_changes.sql.
+       🔴 The filter has to be the `or=` form. `status=not.in.(cancelled,canceled)` looks
+       equivalent and is not: `status` is NULL for 8,715 upcoming events (the importer only
+       writes it for Ticketmaster) and NULL NOT IN (...) is NULL, not true, so the naive
+       form silently drops every one of them. Measured: baseline 61,089 rows, correct
+       filter 60,370 (= 61,089 − 719), naive filter 51,655 — short by exactly the 8,715
+       NULLs. 128_hide_cancelled.sql carries the same trap in SQL.
+
+       🔴 AN EVENT THAT HAS STARTED IS NOT OVER, AND DROPPING IT HERE BREAKS TWO THINGS.
+       This used to be a bare `start_time=gte.${now}`, so the moment an event began it
+       fell out of the build — and that has two consequences nobody would guess from
+       reading this line:
+         1. It leaves `events/native.json`, which is the ONLY index `src/share.js` can
+            resolve a page URL from. So "Link & QR" answers *"your page is built a few
+            times a day"* about a page that is live and returning 200 — the organiser is
+            told their page does not exist while they are looking at it.
+         2. Its page stops being REGENERATED. The file lingers exactly as it was last
+            built, so nothing shipped afterwards reaches it. That is why a Test Event
+            page was still showing the EventCast transcript two versions after it was
+            removed.
+       Both happen precisely when an organiser most wants to share the link: while the
+       thing is actually on.
+       ⚠️ 24-HOUR BOUND, for the same reason as `176` on the globe: without it every
+       month-long exhibition is rebuilt into the index forever. Same rule, same bound —
+       keep the two in step. */
+    main: base
+      + `&or=(start_time.gte.${now},and(end_time.gt.${now},start_time.gte.${dayAgo}))`
+      + `&start_time=lte.${to}`,
+    /* NATIVE EVENTS BEYOND DAYS_AHEAD — see NATIVE_DAYS_AHEAD. Same approval / published /
+       not-cancelled rules as above, so an event never gets a page here that it would be
+       refused there. */
+    native: base + `&is_native=eq.true&start_time=gt.${to}&start_time=lte.${toNative}`,
+  };
+}
+
+/* ORDER BY start_time, event_id — not start_time alone. Offset paging over a non-unique
+   sort key is allowed to skip or repeat rows across page boundaries (dozens of events
+   share a start time), and the incremental merge has to reproduce the full read's order
+   exactly or pages would reshuffle — and re-commit — on every run. */
+const ORDER = '&order=start_time.asc,event_id.asc';
+const byStart = (a, b) =>
+  (Date.parse(a.start_time) - Date.parse(b.start_time)) || (a.event_id < b.event_id ? -1 : a.event_id > b.event_id ? 1 : 0);
+
+function readCache(signature) {
+  try {
+    const c = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
+    return c && c.signature === signature && Array.isArray(c.rows) && Array.isArray(c.later) ? c : null;
+  } catch { return null; }
+}
+
+// PostgREST `in.(…)` list, with every id quoted so a comma or bracket in one can't split it.
+const inList = (ids) => '(' + ids.map((id) => '"' + String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"').join(',') + ')';
+
+async function loadRows(nowMs, { forceFull = false } = {}) {
+  const COLS = 'event_id,title,city,country,start_time,end_time,category,lat,lon,is_native,timezone,venue,address,description,image_url,created_at,event_sources(url,price,currency)';
+  const OPTIONAL = ['performers', 'organiser_name'];   // each needs its migration run — see fetchWithOptional
+  const signature = JSON.stringify({ v: 1, COLS, OPTIONAL, DAYS_AHEAD, NATIVE_DAYS_AHEAD, ORDER });
+  const f = windowFilters(nowMs);
+  const startBytes = fetchStats.bytes;
+  const cache = forceFull ? null : readCache(signature);
+
+  let rows, later, mode, fullAt;
+  // Also distrust a cache from the future (a clock change, a copied file): its watermark
+  // would hide every change made between "now" and then.
+  const stale = cache && (nowMs - Date.parse(cache.fullAt) > FULL_REFRESH_DAYS * 86400000 ||
+    Date.parse(cache.syncedAt) > nowMs);
+
+  if (cache && !stale) {
+    const since = new Date(Date.parse(cache.syncedAt) - OVERLAP_MS).toISOString();
+    const [idsMain, idsNative] = await Promise.all([
+      fetchAll('event_id', f.main + ORDER), fetchAll('event_id', f.native + ORDER),
+    ]);
+    if (!idsMain.length && cache.rows.length) {   // the 90-day window is never really empty
+      console.warn('⚠️  id list came back empty against a populated cache — doing a full read instead.');
+    } else {
+      const [dMain, dNative] = await Promise.all([
+        fetchWithOptional(COLS, OPTIONAL, f.main + `&or=(updated_at.gt.${since},start_time.gt.${cache.to})` + ORDER),
+        fetchWithOptional(COLS, OPTIONAL, f.native + `&or=(updated_at.gt.${since},start_time.gt.${cache.toNative})` + ORDER),
+      ]);
+      // A row can move between the two windows (a native event coming within 90 days), so
+      // the cached rows are pooled before being reassigned by the current id lists.
+      const known = new Map();
+      for (const e of cache.rows.concat(cache.later)) known.set(e.event_id, e);
+      for (const e of dMain.concat(dNative)) known.set(e.event_id, e);
+      const missing = idsMain.concat(idsNative).map((x) => x.event_id).filter((id) => !known.has(id));
+      for (let i = 0; i < missing.length; i += 100) {
+        const chunk = missing.slice(i, i + 100);
+        const got = await fetchWithOptional(COLS, OPTIONAL, `event_id=in.${encodeURIComponent(inList(chunk))}`);
+        for (const e of got) known.set(e.event_id, e);
+      }
+      // Anything still unknown was deleted between the two queries — drop it, as a full read would.
+      const pick = (ids) => ids.map((x) => known.get(x.event_id)).filter(Boolean).sort(byStart);
+      rows = pick(idsMain);
+      later = pick(idsNative);
+      const net = rows.length + later.length - cache.rows.length - cache.later.length;
+      mode = `incremental — ${dMain.length + dNative.length} changed or new, ${missing.length} backfilled, ` +
+        `${net >= 0 ? '+' : ''}${net} rows since last run`;
+      fullAt = cache.fullAt;
+    }
+  }
+
+  if (!rows) {
+    [rows, later] = await Promise.all([
+      fetchWithOptional(COLS, OPTIONAL, f.main + ORDER),
+      fetchWithOptional(COLS, OPTIONAL, f.native + ORDER),
+    ]);
+    /* Re-sorted here too, so both paths share ONE ordering. Postgres orders event_id by
+       the database collation, which needn't agree with a JS comparison on `-` vs `_` —
+       and if the two paths tie-broke differently, pages would flip on every switch
+       between a full and an incremental run. The server ORDER only keeps paging stable. */
+    rows.sort(byStart);
+    later.sort(byStart);
+    mode = 'full read' + (forceFull ? ' (--full)' : !cache ? ' (no usable cache)' : stale ? (Date.parse(cache.syncedAt) > nowMs ? ' (cache dated in the future)' : ' (weekly refresh)') : '');
+    fullAt = new Date(nowMs).toISOString();
+  }
+
+  // Saved BEFORE analyse() touches anything: it rewrites titles and tags rows in place.
+  fs.mkdirSync(path.dirname(CACHE_FILE), { recursive: true });
+  fs.writeFileSync(CACHE_FILE, JSON.stringify({
+    signature, fullAt, syncedAt: new Date(nowMs).toISOString(), to: f.to, toNative: f.toNative, rows, later,
+  }));
+  console.log(`Fetched events: ${mode}. ${rows.length + later.length} rows, ` +
+    `${((fetchStats.bytes - startBytes) / 1048576).toFixed(1)} MB from Supabase.`);
+  return { rows, later };
 }
 
 /* ---------------------------------------------------------------------------
@@ -464,62 +648,16 @@ async function cityProse() {
   return m;
 }
 
-async function analyse() {
-  const now = new Date().toISOString();
-  // Matches globe_live_grace()'s companion bound in 176 — an event still running, that
-  // started within a day, stays in the build.
-  const dayAgo = new Date(Date.now() - 86400000).toISOString();
-  const to = new Date(Date.now() + DAYS_AHEAD * 86400000).toISOString();
-  // `timezone` is what makes the printed times correct — see fmt() below. description,
-  // image_url, address and event_sources feed the Event structured data (ldEvent).
-  const COLS = 'event_id,title,city,country,start_time,end_time,category,lat,lon,is_native,timezone,venue,address,description,image_url,created_at,event_sources(url,price,currency)';
-  const OPTIONAL = ['performers', 'organiser_name'];   // each needs its migration run — see fetchWithOptional
-  const rows = await fetchWithOptional(
-    COLS,
-    OPTIONAL,
-    /* A CANCELLED EVENT MUST NOT KEEP A SEARCH-INDEXED PAGE. 719 upcoming events were
-       marked cancelled on 2026-10-01 and every one of them still had a page inviting a
-       crawler and a reader to it. `status` has been stored since 81_event_changes.sql.
-       🔴 The filter has to be the `or=` form. `status=not.in.(cancelled,canceled)` looks
-       equivalent and is not: `status` is NULL for 8,715 upcoming events (the importer only
-       writes it for Ticketmaster) and NULL NOT IN (...) is NULL, not true, so the naive
-       form silently drops every one of them. Measured: baseline 61,089 rows, correct
-       filter 60,370 (= 61,089 − 719), naive filter 51,655 — short by exactly the 8,715
-       NULLs. 128_hide_cancelled.sql carries the same trap in SQL. */
-    `moderation=eq.approved&published=not.is.false&or=(status.is.null,status.not.in.(cancelled,canceled))`
-    /* 🔴 AN EVENT THAT HAS STARTED IS NOT OVER, AND DROPPING IT HERE BREAKS TWO THINGS.
-       This used to be a bare `start_time=gte.${now}`, so the moment an event began it
-       fell out of the build — and that has two consequences nobody would guess from
-       reading this line:
-         1. It leaves `events/native.json`, which is the ONLY index `src/share.js` can
-            resolve a page URL from. So "Link & QR" answers *"your page is built a few
-            times a day"* about a page that is live and returning 200 — the organiser is
-            told their page does not exist while they are looking at it.
-         2. Its page stops being REGENERATED. The file lingers exactly as it was last
-            built, so nothing shipped afterwards reaches it. That is why a Test Event
-            page was still showing the EventCast transcript two versions after it was
-            removed.
-       Both happen precisely when an organiser most wants to share the link: while the
-       thing is actually on.
-       ⚠️ 24-HOUR BOUND, for the same reason as `176` on the globe: without it every
-       month-long exhibition is rebuilt into the index forever. Same rule, same bound —
-       keep the two in step. */
-    + `&or=(start_time.gte.${now},and(end_time.gt.${now},start_time.gte.${dayAgo}))`
-    + `&start_time=lte.${to}&order=start_time.asc`
-  );
-
-  /* NATIVE EVENTS BEYOND DAYS_AHEAD — see NATIVE_DAYS_AHEAD. Same approval / published /
-     not-cancelled rules as above, so an event never gets a page here that it would be
-     refused there. Tagged `_later` and grouped with everything else (so they land in the
-     same city and the same sticky slug), then split off before any city counts, venues or
-     listings are worked out — a city page never sees them. */
-  const toNative = new Date(Date.now() + NATIVE_DAYS_AHEAD * 86400000).toISOString();
-  const later = await fetchWithOptional(
-    COLS,
-    OPTIONAL,
-    `moderation=eq.approved&published=not.is.false&or=(status.is.null,status.not.in.(cancelled,canceled))`
-    + `&is_native=eq.true&start_time=gt.${to}&start_time=lte.${toNative}&order=start_time.asc`
-  );
+async function analyse(opts = {}) {
+  /* Which rows, and how they are fetched (full or incremental), now live in loadRows() and
+     windowFilters() above — including why the filters look the way they do.
+     `timezone` is what makes the printed times correct — see fmt() below. description,
+     image_url, address and event_sources feed the Event structured data (ldEvent).
+     Rows from the native-only window come back as `later`, tagged `_later` and grouped
+     with everything else (so they land in the same city and the same sticky slug), then
+     split off before any city counts, venues or listings are worked out — a city page
+     never sees them. */
+  const { rows, later } = await loadRows(Date.now(), opts);
   later.forEach((e) => { e._later = true; });
 
   const byCity = new Map();
@@ -1426,8 +1564,10 @@ function sitemap(list, eventPages) {
     '\n</urlset>\n';
 }
 
+module.exports = { loadRows, windowFilters, fetchStats };   // for tools/test-incremental-build.js
+
 // ── Main ─────────────────────────────────────────────────────────────────────
-(async () => {
+if (require.main === module) (async () => {
   const args = process.argv.slice(2);
   const listOnly = args.includes('--list');
   /* Ads are OFF by default as of 2026-09-09 — AdSense flagged these pages as
@@ -1446,7 +1586,8 @@ function sitemap(list, eventPages) {
      --top=N still works for testing. */
   const top = topArg ? parseInt(topArg.split('=')[1], 10) : Infinity;
 
-  const { all, total } = await analyse();
+  // --full skips the cache and re-reads every row (also forced weekly — see loadRows).
+  const { all, total } = await analyse({ forceFull: args.includes('--full') });
   const good = all.filter(qualifies);
   const rejected = all.filter((c) => c.distinctN >= MIN_EVENTS && !qualifies(c));
 

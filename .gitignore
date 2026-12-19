@@ -39,3 +39,6 @@ Thumbs.db
 # eventually-db-backup.zip sat here, public, from 2026-11-02 to 2026-12-18: a hand-made
 # zip of data.sql.gz + schema.sql.gz that none of the patterns above matched, picked up
 # by publish.ps1's `git add -A`. publish.ps1 now also refuses to commit anything like it.
+
+# Row cache for tools/build-city-pages.js (incremental fetch). Regenerated; never commit.
+/.cache/
