@@ -29,6 +29,12 @@ window.EVENTUALLY_CONFIG = {
     featureCheckoutUrl: '',   // one-off "Feature this event" checkout (not on Stripe yet)
     freeFeaturesPerMonth: 3   // hybrid: free features/month for Plus members
   },
+  // EVENT LINK PREVIEWS (owner, 2026-12-21). The address of the share page (a Cloudflare
+  // Worker, backend/cloudflare/share-worker.js) that shows the event's own picture, name
+  // and date in WhatsApp/iMessage/etc. and sends people straight on to the event here.
+  // EMPTY = shared links go directly to the app (general Eventually preview). Fill only
+  // once the Worker answers, e.g. 'https://e.eventually-app.com'.
+  shareBase: '',
   // AI Host premium voice (Plus-only). Set host.elevenlabs false to keep everyone on the
   // on-device browser voice. The provider itself is chosen in the admin portal.
   host: { elevenlabs: true }

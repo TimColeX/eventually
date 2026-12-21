@@ -2045,7 +2045,7 @@
     if (act.dataset.act === 'share') {
       const url = act.dataset.url; if (!url) return;
       if (navigator.share) {
-        navigator.share({ title: (ev && ev.name) || 'Eventually', url: url }).catch(function (err) {   // app rows call it `name`
+        navigator.share({ title: (ev && ev.name) || 'Eventually', text: ev ? shareMessage(ev) : undefined, url: url }).catch(function (err) {   // app rows call it `name`
           if (err && err.name !== 'AbortError') window.open(url, '_blank', 'noopener');
         });
       } else {
@@ -2137,7 +2137,7 @@
       time: ev.timeTbc ? 'Time TBC' : inZone(ev.date, { hour: 'numeric', minute: '2-digit' }),
       city: ev.city || '', place: ev.venue || '', address: ev.address || '',
       live: type === 'live', startMs: startMs, cdText: startMs ? '⏳ ' + fmtCountdown(startMs - Date.now()) : '',
-      desc: ev.description || '', ticket: ticket,
+      desc: ev.description || factSummary(ev), auto: !ev.description, ticket: ticket,
       lat: (ev.lat != null && isFinite(ev.lat)) ? +ev.lat : null, lon: (ev.lon != null && isFinite(ev.lon)) ? +ev.lon : null,
       whenMs: ev.date.getTime(),
       // For the Details page — the same facts the event panel shows.
@@ -2187,7 +2187,92 @@
   /* The link a shared card carries. A native event with a built page shares that page
      (it has its own picture in the preview); anything else shares a link that opens the
      app ON this event — ?city/lat/lon is the existing deep link, &event= picks the card. */
-  function cardShareUrl(ev) {
+  /* WHAT A SHARED EVENT SAYS (owner, 2026-12-21): the event at a glance, then the line
+     that brings people to the app. The link follows it in every share target. */
+  function shareMessage(ev) {
+    const TZ = window.EventuallyTZ, zone = ev.timezone || null;
+    let when = '';
+    try { when = (TZ && zone) ? TZ.format(ev.date, zone, { weekday: 'short', day: 'numeric', month: 'short' }) : ev.date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); } catch (e) {}
+    return [ev.name, when, ev.city].filter(Boolean).join(' · ') + ' — check out this event on eventually-app.com';
+  }
+  /* A SUMMARY BUILT FROM THE FACTS, for the two thirds of Ticketmaster events that arrive
+     with no description (owner, 2026-12-21: "can it not be empty").
+     ⚠️ Facts only. 2026-10-03 removed a fallback that described our own plumbing
+     ("pulled live onto the Eventually globe") — it read like content and said nothing.
+     This says only what the source told us: what kind of event, where, who is on, how
+     long it runs, how to get in. It never repeats the header's title, date or time, and
+     never invents an adjective. ev._facts (genre, performers) arrive a moment after the
+     card opens — see enrichCards — and the summary is rebuilt with them. */
+  const DULL = /^(undefined|other|miscellaneous|misc\.?|n\/a|none)$/i;
+  // Words of a name, lower-case, without punctuation: "Men's" = "mens".
+  const words = function (x) { return String(x || '').toLowerCase().replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter(function (w) { return w.length > 2; }); };
+  // A performer that is really the title or the venue again ("With Phat Cat Comedy Club").
+  function sameName(p, other) {
+    const pw = words(p), ow = words(other); if (!pw.length || !ow.length) return false;
+    const hit = pw.filter(function (w) { return ow.indexOf(w) >= 0; }).length;
+    return hit / pw.length >= 0.5;
+  }
+  function kindOf(f, ev) {
+    const ok = function (x) { x = String(x || '').replace(/^miscellaneous\s+/i, '').trim(); return x && !DULL.test(x) ? x : ''; };
+    const seg = String(f.segment || ''), genre = ok(f.genre), sub = ok(f.subgenre);
+    let k = '';
+    if (/music/i.test(seg) && genre) k = /music/i.test(genre) ? genre : genre + ' music';
+    else if (/sport/i.test(seg)) k = genre && sub && sub !== genre ? (sub.toLowerCase().indexOf(genre.toLowerCase()) >= 0 ? sub : genre + ' (' + sub + ')') : (genre || sub);
+    else if (/theatre|arts/i.test(seg)) k = sub || genre;
+    else k = genre || sub;
+    if (!k) k = ev.category || 'Event';
+    // Labels that are a kind of audience or theme, not an event: "Family" → "Family event".
+    if (/^(family|holiday|community(\/civic)?|food & drink|multimedia|special interest|fairs? & festivals|hobby.*|lecture.*|music|sports?|arts?|nightlife|education|outdoors?|wellness|tech|business)$/i.test(k)) k += ' event';
+    return k.charAt(0).toUpperCase() + k.slice(1);
+  }
+  function factSummary(ev) {
+    const f = ev._facts || {}, out = [];
+    const venue = String(ev.venue || f.venue || '').replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim();
+    const city = String(ev.city || '').trim();
+    const at = venue && city && venue.toLowerCase().indexOf(city.toLowerCase()) < 0 ? venue + ', ' + city : (venue || city);
+    out.push(kindOf(f, ev) + (at ? (venue ? ' at ' : ' in ') + at : '') + '.');
+    // Who is on — leaving out names the title or the venue already says.
+    const seen = [];
+    const others = (f.performers || []).map(function (p) { return String(p || '').trim(); }).filter(function (p) {
+      if (!p || sameName(p, ev.name) || (venue && sameName(p, venue))) return false;
+      if (seen.indexOf(p.toLowerCase()) >= 0) return false; seen.push(p.toLowerCase()); return true;
+    });
+    if (others.length) {
+      const shown = others.slice(0, 4), more = others.length - shown.length;
+      const list = shown.length === 1 ? shown[0] : (more ? shown.join(', ') : shown.slice(0, -1).join(', ') + ' and ' + shown[shown.length - 1]);
+      out.push('With ' + list + (more ? ' and ' + more + ' more' : '') + '.');
+    }
+    const TZ = window.EventuallyTZ, zone = ev.timezone || null;
+    const day = function (d, o) { try { return (TZ && zone) ? TZ.format(d, zone, o) : d.toLocaleDateString(undefined, o); } catch (e) { return ''; } };
+    // Only a real multi-day run: a show ending after midnight is not 'running until' tomorrow.
+    if (ev.endsAt && ev.endsAt - ev.date >= 20 * 3600000) out.push('Runs until ' + day(ev.endsAt, { weekday: 'short', month: 'short', day: 'numeric' }) + '.');
+    if (ev.occurrences > 1) out.push('One of ' + ev.occurrences + ' dates.');
+    if (ev.timeTbc) out.push('Start time not announced yet.');
+    // Where to book is already on the strip right above; only "free" is news here.
+    if ((ev.sources || []).some(function (s) { return s.price === 0; })) out.push('Free entry.');
+    return out.join(' ');
+  }
+  /* Genre and performers for the cards just opened, then their summaries are rebuilt.
+     Only cards whose summary is built (no description of their own) ask. */
+  function enrichCards(feed) {
+    const cards = [].slice.call(feed.querySelectorAll('.cc[data-auto]'));
+    const want = cards.map(function (c) { return c.dataset.id; }).filter(function (id) { const ev = D.getById(id); return ev && !ev._facts; });
+    const paint = function () {
+      cards.forEach(function (c) {
+        const ev = D.getById(c.dataset.id), t = c.querySelector('.cc-captxt');
+        if (ev && t && ev._facts) t.textContent = factSummary(ev);
+      });
+    };
+    const API = window.EventuallyAPI;
+    if (!want.length || !API || !API.fetchFacts) { paint(); return Promise.resolve(); }
+    return API.fetchFacts(want).then(function (m) {
+      want.forEach(function (id) { const ev = D.getById(id); if (ev) ev._facts = m[id] || {}; });
+      paint();
+    });
+  }
+  function cardShareUrl(ev, forShare) {
+    const base = (window.EVENTUALLY_CONFIG && window.EVENTUALLY_CONFIG.shareBase) || '';
+    if (forShare && base) return base.replace(/\/+$/, '') + '/' + encodeURIComponent(ev.id);
     const p = new URLSearchParams();
     p.set('city', ev.city || 'Event'); p.set('lat', (+ev.lat).toFixed(4)); p.set('lon', (+ev.lon).toFixed(4)); p.set('event', ev.id);
     return location.origin + '/?' + p.toString();
@@ -2239,16 +2324,18 @@
   }
   function cardShare(btn, ev) {
     if (!ev) return;
-    const url = btn.dataset.url || cardShareUrl(ev);
-    const text = ev.name + (ev.city ? ' — ' + ev.city : '') + ', on Eventually';
+    const url = btn.dataset.url || cardShareUrl(ev, true);
+    const text = shareMessage(ev);
+    track('event_share', ev.city || null);
     if (navigator.share) {
       navigator.share({ title: ev.name, text: text, url: url }).catch(function () {});   // dismissing the sheet is fine
       return;
     }
-    // No share sheet (most desktops): copy the link so it can be pasted anywhere.
-    const done = function () { window.EventuallyToast('Link copied — paste it into WhatsApp, Messages or anywhere.'); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () { window.prompt('Copy this link:', url); });
-    else window.prompt('Copy this link:', url);
+    // No share sheet (most desktops): copy the message AND the link, ready to paste anywhere.
+    const both = text + '\n' + url;
+    const done = function () { window.EventuallyToast('Copied — paste it into WhatsApp, Messages or anywhere.'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(both).then(done, function () { window.prompt('Copy this:', both); });
+    else window.prompt('Copy this:', both);
   }
   // Opened from a search for ONE event: show it first, with the rest of its city behind it.
   function cardsOpenEvent(id) {
@@ -2306,6 +2393,7 @@
         return window.EventuallyUpdates ? window.EventuallyUpdates.mount(box, id) : Promise.resolve(false);
       },
       onCalendar: function (id) { addToCalendar(D.getById(id)); },
+      enrich: enrichCards,
       // Old cards are about to go: close their live-update sockets.
       beforeClear: function (feed) {
         if (!window.EventuallyUpdates) return;

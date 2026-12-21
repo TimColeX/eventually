@@ -2741,6 +2741,9 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
 .cc-next { width: calc(64px + (100% - 292px) / 6); min-width: 64px; padding: 0 8px; color: var(--ink); }
 .cc-swipe:hover, .cc-next:hover:not(:disabled) { border-color: var(--clay); }
 .cc-next:hover:not(:disabled) { color: var(--clay); }
+/* No outline on the counter (owner, 2026-12-21): it reads as a plain "1 / 50" beside the
+   pill. The border stays transparent rather than removed so the row's widths don't move. */
+.cc-next, .cc-next:hover:not(:disabled) { border-color: transparent; background: transparent; }
 .cc-next:disabled { color: var(--hint); cursor: default; }
 @media (max-width: 359px) {
   /* The narrowest phones: a touch tighter so the line never wraps. */

@@ -261,7 +261,7 @@
     const when = (v.live ? '<span class="cc-live">● Live</span> ' : '') + dateHTML + ' · ' + esc(v.time);
     const buy = buyHTML(v);
     return '' +
-      '<article class="cc" data-id="' + esc(v.id) + '"' + (v.native ? ' data-native="1"' : '') + ' aria-label="' + esc(v.name) + '">' +
+      '<article class="cc" data-id="' + esc(v.id) + '"' + (v.native ? ' data-native="1"' : '') + (v.auto ? ' data-auto="1"' : '') + ' aria-label="' + esc(v.name) + '">' +
         '<header class="cc-hd">' +
           '<span class="cc-av" aria-hidden="true" style="background:' + esc(v.color) + '">' + esc((v.category || '•').charAt(0)) + '</span>' +
           '<span class="cc-hd-txt"><b class="cc-name">' + esc(v.name) + '</b>' +
@@ -325,6 +325,8 @@
       if (el) feed.scrollTop = el.offsetTop;
     }
     requestAnimationFrame(markLongCaptions);
+    // The summaries' extra facts. A failure here must never stop the cards opening.
+    if (H.enrich) { try { Promise.resolve(H.enrich(feed)).then(function () { requestAnimationFrame(markLongCaptions); }, function () {}); } catch (e) {} }
     const first = list.length > 1 ? currentCard() : null;
     hintFrom = first ? first.dataset.id : null;
     syncHint();

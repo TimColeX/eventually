@@ -339,6 +339,26 @@
       .catch(function () { return {}; });
   }
 
+  /* THE FACTS FOR A CARD'S SUMMARY (owner, 2026-12-21). About two thirds of Ticketmaster
+     events come with no description. Their performers and genre are known, but they are
+     not in the globe payload (every byte there is paid by every visitor), so they are
+     fetched here for the cards actually opened: one request per feed, like fetchImages.
+     Resolves {} on any failure — the summary then uses what the card already knows. */
+  function fetchFacts(ids) {
+    if (!REMOTE || !ids || !ids.length) return Promise.resolve({});
+    const q = ids.slice(0, 80).map(encodeURIComponent).join(',');
+    return fetch(BASE + '/rest/v1/events?select=event_id,venue,performers,src_segment,src_genre,src_subgenre&event_id=in.(' + q + ')', { headers: headers() })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (rows) {
+        const m = {};
+        (rows || []).forEach(function (r) {
+          m[r.event_id] = { venue: r.venue || null, performers: Array.isArray(r.performers) ? r.performers : [], segment: r.src_segment || null, genre: r.src_genre || null, subgenre: r.src_subgenre || null };
+        });
+        return m;
+      })
+      .catch(function () { return {}; });
+  }
+
   // Remote app config (admin-tunable). Resolves null if unavailable → code defaults.
   // One request shared by every caller: boot() and app.js both need it at start-up.
   let configP = null;
@@ -431,6 +451,7 @@
     toEvent: toEvent,
     getConfig: getConfig,
     fetchImages: fetchImages,
+    fetchFacts: fetchFacts,
     fetchDescription: fetchDescription,
     fetchTicketUrl: fetchTicketUrl,
     getSponsors: getSponsors,
