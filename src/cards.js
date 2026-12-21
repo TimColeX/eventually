@@ -89,16 +89,41 @@
     return h;
   }
   function hasPlace(v) { return v.lat != null && v.lon != null && !(!v.lat && !v.lon); }
+  // The facts the header does not show: where, when it ends, the venue's zone, the forecast.
+  function finePrint(v) {
+    const fine = v.native
+      ? 'Details from the organiser'
+      : [v.dest ? 'Booking on ' + esc(v.dest) : '', v.sources ? 'Found on ' + v.sources + ' sources' : ''].filter(Boolean).join(' · ') || 'Details from the organiser or seller';
+    return '<span class="cc-fine">' + fine + ' · <a href="terms.html#event-disclaimer" target="_blank" rel="noopener">Event disclaimer</a></span>';
+  }
+  function whenLine(v) {
+    if (!v.endFull && !v.tz) return '';
+    return [v.endFull ? 'Ends ' + esc(v.endFull) : '', v.tz ? (v.endFull ? 'local time' : 'Local time') + ' <em class="cc-tz">' + esc(v.tz) + '</em>' : ''].filter(Boolean).join(' · ');
+  }
+  function wxHTML(v) {
+    return hasPlace(v) ? '<p class="evd-wx cc-wx" data-when="' + v.whenMs + '" data-lat="' + v.lat + '" data-lon="' + v.lon + '" hidden></p>' : '';
+  }
+  const CAL_BTN = '<button type="button" class="cc-cal" data-cal><span aria-hidden="true">＋</span> Calendar</button>';
+  /* THE MAP PAGE IS THE DETAILS PAGE (owner, 2026-12-21). Once the header carried the
+     title, date and time, a separate Details page held little more than a venue name, so
+     the facts now sit on the map's own label card: venue, address, when it ends, the
+     zone, the forecast. Directions and Add to calendar ride at the top. */
   function mapPageHTML(v) {
     if (!hasPlace(v)) return '';
     const q = encodeURIComponent(v.lat + ',' + v.lon);
-    const title = v.place || v.city, sub = v.address || (v.place ? v.city : '');
+    const title = v.place || v.city, sub = v.address || (v.place ? v.city : ''), wl = whenLine(v);
     return '<div class="cc-slide cc-mapp" data-page="map">' +
       '<div class="cc-map" data-lat="' + v.lat + '" data-lon="' + v.lon + '">' +
         '<span class="cc-map-tiles" aria-hidden="true"></span><i class="cc-pin" aria-hidden="true"></i></div>' +
-      '<a class="cc-dir" href="https://www.google.com/maps/search/?api=1&amp;query=' + q + '" target="_blank" rel="noopener">Directions ↗</a>' +
       '<a class="cc-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>' +
-      (title ? '<div class="cc-mapcap"><b>' + esc(title) + '</b>' + (sub ? '<span>' + esc(sub) + '</span>' : '') + '</div>' : '') +
+      '<div class="cc-mapbtns">' +
+        '<a class="cc-dir" href="https://www.google.com/maps/search/?api=1&amp;query=' + q + '" target="_blank" rel="noopener">Directions ↗</a>' +
+        CAL_BTN + '</div>' +
+      '<div class="cc-mapcap">' +
+        (title ? '<b>' + esc(title) + '</b>' : '') + (sub ? '<span>' + esc(sub) + '</span>' : '') +
+        (wl ? '<span class="cc-mc-when">' + wl + '</span>' : '') +
+        wxHTML(v) + finePrint(v) +
+      '</div>' +
     '</div>';
   }
 
@@ -122,6 +147,7 @@
     const pages = pagesOf(card); if (!pages.length) return;
     if (idx == null) idx = pageIdx(card);
     idx = Math.max(0, Math.min(pages.length - 1, idx));
+    card.dataset.on = pages[idx].dataset.page;
     const dots = card.querySelector('.cc-dots');
     if (dots) {
       if (dots.children.length !== pages.length) {
@@ -167,7 +193,11 @@
   function loadLive(card) {
     const box = card.querySelector('.cc-updbox'), chip = card.querySelector('.cc-updchip');
     if (!box || !chip || !H.onLive) return;
-    Promise.resolve(H.onLive(box, card.dataset.id)).then(function (open) { chip.hidden = !open; }, function () {});
+    Promise.resolve(H.onLive(box, card.dataset.id)).then(function (open) {
+      chip.hidden = !open;
+      const about = card.querySelector('.cc-info');
+      if (open && about && about.hidden) { about.hidden = false; syncPages(card); }
+    }, function () {});
   }
   function stopAudio() {
     if (!feed) return;
@@ -203,27 +233,23 @@
     return '<a class="cc-buy" data-tix="' + esc(v.id) + '" href="' + esc(t.href) + '" target="_blank" rel="noopener nofollow">' +
       '<b>' + label + '</b><span>' + (v.dest ? esc(v.dest) + ' ' : '') + '<span aria-hidden="true">↗</span></span></a>';
   }
-  function aboutHTML(v) {
-    const badges =
-      (v.featured ? '<span class="cc-badge is-feat">★ Featured</span>' : '') +
+  // Category / Featured / Live, as chips on the PICTURE page (they used to open Details).
+  function badgesHTML(v) {
+    return (v.featured ? '<span class="cc-badge is-feat">★ Featured</span>' : '') +
       (v.status ? '<span class="cc-badge ' + (v.status === 'Past' ? 'is-past' : 'is-live') + '">' + (v.status === 'Past' ? '' : '● ') + esc(v.status) + '</span>' : '') +
-      '<span class="cc-cat"><i style="background:' + esc(v.color) + '"></i>' + esc(v.category) + '</span>';
+      '<span class="cc-badge is-cat"><i style="background:' + esc(v.color) + '"></i>' + esc(v.category) + '</span>';
+  }
+  /* A Details page only where the map cannot carry the facts: an event with no location,
+     or (shown later by loadLive) an organiser posting live updates. */
+  function aboutHTML(v) {
     const where = v.place || v.city, whereSub = v.address || (v.place ? v.city : '');
-    const fine = v.native
-      ? 'Details from the organiser'
-      : [v.dest ? 'Booking on ' + esc(v.dest) : '', v.sources ? 'Found on ' + v.sources + ' sources' : ''].filter(Boolean).join(' · ') || 'Details from the organiser or seller';
-    return '<div class="cc-slide cc-info" data-page="about">' +
-      '<div class="cc-badges">' + badges + '</div>' +
-      // The title, date and start time are already in the header (owner, 2026-12-21):
-      // this page holds only what the header does not — where, when it ends, the zone.
+    const wl = whenLine(v);
+    return '<div class="cc-slide cc-info" data-page="about"' + (hasPlace(v) ? ' hidden' : '') + '>' +
       (where ? '<p class="cc-row"><i class="cc-fl">Where</i><b>' + esc(where) + '</b>' + (whereSub ? '<span>' + esc(whereSub) + '</span>' : '') + '</p>' : '') +
-      ((v.endFull || v.tz) ? '<p class="cc-row"><i class="cc-fl">' + (v.endFull ? 'Ends' : 'Time zone') + '</i>' +
-        (v.endFull ? '<b>' + esc(v.endFull) + '</b>' : '') +
-        '<span>' + (v.tz ? 'Local time at the venue <em class="cc-tz">' + esc(v.tz) + '</em>' : 'Local time at the venue') + '</span></p>' : '') +
-      // Forecast for the start time — filled in by app.js, hidden until one arrives.
-      (hasPlace(v) ? '<p class="evd-wx cc-wx" data-when="' + v.whenMs + '" data-lat="' + v.lat + '" data-lon="' + v.lon + '" hidden></p>' : '') +
+      (wl ? '<p class="cc-row"><i class="cc-fl">When</i><span>' + wl + '</span></p>' : '') +
+      (hasPlace(v) ? '' : '<div class="cc-info-btns">' + CAL_BTN + '</div>') +
       (v.native && v.live ? '<div class="live-updates cc-updbox" hidden></div>' : '') +
-      '<p class="cc-fine">' + fine + ' · <a href="terms.html#event-disclaimer" target="_blank" rel="noopener">Event disclaimer</a></p>' +
+      finePrint(v) +
     '</div>';
   }
   function cardHTML(ev, i, n) {
@@ -256,7 +282,8 @@
           (v.native ? '<div class="cc-slide cc-listen" data-page="listen" hidden><span class="cc-cat">EventCast</span>' +
             '<div class="evd-ec cc-ec" hidden></div></div>' : '') +
         '</div>' +
-        (v.native && v.live ? '<button type="button" class="cc-updchip" data-goto="about" hidden>● Live updates</button>' : '') +
+        '<div class="cc-pbadges">' + badgesHTML(v) +
+          (v.native && v.live ? '<button type="button" class="cc-updchip" data-goto="about" hidden>● Live updates</button>' : '') + '</div>' +
         // The dots sit ON the page (as Instagram's do), just above the booking strip.
         '<div class="cc-dots" role="group" aria-label="Pages"></div>' +
         buy +
@@ -298,6 +325,8 @@
       if (el) feed.scrollTop = el.offsetTop;
     }
     requestAnimationFrame(markLongCaptions);
+    const first = list.length > 1 ? currentCard() : null;
+    hintFrom = first ? first.dataset.id : null;
     syncHint();
   }
   // "more" only where there IS more — a button that reveals nothing is worse than none.
@@ -356,11 +385,19 @@
     if (i >= 0) showSlide(card, i);
   }
   // The 'more events' hint shows while there IS another event below the one in view.
+  /* …until the person's FIRST swipe to another event (owner, 2026-12-21); after that the
+     gesture is learnt, and the line stays away on this device. */
+  const HINT_KEY = 'eventually.feedSwiped';
+  let hintFrom = null;
+  function hintLearnt() { try { return localStorage.getItem(HINT_KEY) === '1'; } catch (e) { return false; } }
   function syncHint() {
     if (!root) return;
     const c = list.length > 1 ? currentCard() : null;
+    if (c && hintFrom && c.dataset.id !== hintFrom && !hintLearnt()) {
+      try { localStorage.setItem(HINT_KEY, '1'); } catch (e) {}
+    }
     const nx = c && c.nextElementSibling;
-    root.classList.toggle('has-more', !!(nx && nx.classList.contains('cc')));
+    root.classList.toggle('has-more', !hintLearnt() && !!(nx && nx.classList.contains('cc')));
   }
   function currentCard() {
     const cards = feed.querySelectorAll('.cc'); let best = null, bd = Infinity;
@@ -490,6 +527,7 @@
     const card = t.closest('.cc');
     const next = t.closest('.cc-next'); if (next) { nextCard(card); return; }
     const sl = t.closest('[data-slide]'); if (sl && card) { showSlide(card, +sl.dataset.slide); return; }
+    const cal = t.closest('[data-cal]'); if (cal && card) { if (H.onCalendar) H.onCalendar(card.dataset.id); return; }
     const gp = t.closest('[data-goto]'); if (gp && card) { if (state === 'peek') go('full'); goPage(card, gp.getAttribute('data-goto')); return; }
     if (card && (t.closest('[data-capmore]') || t.closest('.cc-cap'))) { openCaption(card); return; }
     const tix = t.closest('[data-tix]'); if (tix) { if (H.onTicket) H.onTicket(tix.getAttribute('data-tix')); return; }

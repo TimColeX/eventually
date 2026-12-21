@@ -2646,7 +2646,7 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
 .cc-badge.is-past { background: var(--line); color: var(--muted); }
 .cc-tz { font-style: normal; font: 700 10px var(--mono); padding: 1px 5px; border-radius: 5px; background: var(--line); color: var(--muted); }
 .cc-fl { display: block; font: 700 10px var(--mono); font-style: normal; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin-bottom: 1px; }
-.cc-fine { margin: auto 0 0; padding-top: 2px; font-size: 11px; line-height: 1.45; color: var(--faint); }
+.cc-fine { display: block; margin: auto 0 0; padding-top: 2px; font-size: 11px; line-height: 1.45; color: var(--faint); }
 .cc-fine a { color: var(--muted); }
 .cc-cat { display: inline-flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .cc-cat i { width: 9px; height: 9px; border-radius: 50%; }
@@ -2671,9 +2671,20 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
 .cc-buy:hover { background: var(--ember); }
 .cc-buy > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: rgba(244,236,226,.82); }
 .cc-buy b { font-weight: 700; white-space: nowrap; }
-/* Organiser's live updates: a chip on the picture that jumps to Details. */
+/* Badges ON the picture (owner, 2026-12-21: no separate Details page) — shown only while
+   the picture page is in view, so they never sit over the map. */
+.cc-pbadges {
+  position: absolute; left: 10px; top: 10px; right: 10px; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px;
+  pointer-events: none; transition: opacity .2s;
+}
+.cc-pbadges > * { pointer-events: auto; box-shadow: 0 2px 8px rgba(33,26,21,.22); }
+.cc:not([data-on="picture"]) .cc-pbadges { opacity: 0; }
+.cc:not([data-on="picture"]) .cc-pbadges > * { pointer-events: none; }
+.cc-badge.is-cat { background: rgba(255,255,255,.94); color: var(--ink); gap: 6px; }
+.cc-badge.is-cat i { width: 8px; height: 8px; border-radius: 50%; }
+/* Organiser's live updates: a chip beside the badges that opens their page. */
 .cc-updchip {
-  position: absolute; left: 10px; top: 10px; z-index: 2; height: 28px; padding: 0 10px; border-radius: 999px; border: 0; cursor: pointer;
+  height: 22px; padding: 0 10px; border-radius: 999px; border: 0; cursor: pointer;
   background: var(--paper); color: var(--clay); font: 700 11px var(--mono); letter-spacing: .04em; box-shadow: 0 2px 8px rgba(33,26,21,.25);
 }
 .cc-updchip[hidden] { display: none; }
@@ -2788,7 +2799,29 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
   font-size: 13.5px; line-height: 1.35;
 }
 .cc-mwrap.has-buy .cc-mapcap { bottom: 80px; }
-.cc-mapcap span { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-mapcap > span { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-mapcap .cc-mc-when { color: var(--ink); }
+.cc-mapcap .evd-wx { display: block; margin: 3px 0 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-mapcap .evd-wx[hidden] { display: none; }
+.cc-mapcap .evd-wx-ic { margin-right: 4px; }
+/* One line, so the label card stays clear of the venue pin on short phones; the MET Norway
+   credit stays (their licence asks for it), just smaller and inline. */
+.cc-mapcap .evd-wx-src { display: inline; margin-left: 4px; font-size: 0; }   /* just the linked name here */
+.cc-mapcap .evd-wx-src a { font-size: 10px; }
+.cc-mapcap .evd-wx-src a::before { content: "· "; }
+.cc-mapcap .cc-fine { margin-top: 5px; font-size: 10.5px; white-space: normal; }
+/* The venue sits in the upper part of the map, clear of the label card. */
+.cc-mapp .cc-map-tiles, .cc-mapp .cc-pin { top: 30%; }
+.cc-mapbtns { position: absolute; z-index: 1; top: 10px; right: 10px; display: flex; gap: 6px; }
+.cc-mapbtns .cc-dir { position: static; }
+.cc-cal {
+  min-height: 32px; padding: 0 11px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+  border: 0; border-radius: 999px; background: var(--paper); color: var(--ink); white-space: nowrap;
+  font: 700 12px var(--font); box-shadow: 0 2px 8px rgba(33,26,21,.18);
+}
+.cc-cal:hover { background: #FBF3EC; color: var(--clay); }
+.cc-info-btns { display: flex; gap: 8px; }
+.cc-info-btns .cc-cal { border: 1px solid var(--line-2); box-shadow: none; }
 /* The venue: a clay pin whose point sits exactly on the spot. */
 .cc-pin {
   position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -27px 0 0 -11px;  /* rotated, the tip sits 15.5px below the centre */

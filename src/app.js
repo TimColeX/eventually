@@ -2192,6 +2192,51 @@
     p.set('city', ev.city || 'Event'); p.set('lat', (+ev.lat).toFixed(4)); p.set('lon', (+ev.lon).toFixed(4)); p.set('event', ev.id);
     return location.origin + '/?' + p.toString();
   }
+  /* ADD TO CALENDAR (owner, 2026-12-21). Android → Google Calendar's own "new event" page
+     (its app cannot open a calendar file); everyone else → a standard .ics file, which
+     iPhone, Mac and Outlook open as "Add event". Times are UTC instants, so the venue's
+     zone is kept; an event with no published time becomes an all-day entry on its date. */
+  function addToCalendar(ev) {
+    if (!ev) return;
+    track('calendar_add', ev.city || null);
+    const start = ev.date, end = ev.endsAt ? new Date(ev.endsAt) : new Date(start.getTime() + 2 * 3600000);
+    const where = [ev.venue, ev.address, ev.city].filter(Boolean).join(', ');
+    const link = cardShareUrl(ev);
+    const text = (ev.description ? String(ev.description).slice(0, 600) + '\n\n' : '') + link;
+    const utc = function (d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); };
+    const day = function (d) {
+      try { return new Intl.DateTimeFormat('en-CA', { timeZone: ev.timezone || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d).replace(/-/g, ''); }
+      catch (e) { return d.toISOString().slice(0, 10).replace(/-/g, ''); }
+    };
+    const nextDay = function (ymd) {
+      const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8) + 1));
+      return d.toISOString().slice(0, 10).replace(/-/g, '');
+    };
+    const allDay = !!ev.timeTbc;
+    const dates = allDay ? [day(start), nextDay(day(start))] : [utc(start), utc(end > start ? end : new Date(start.getTime() + 2 * 3600000))];
+    if (/Android/i.test(navigator.userAgent)) {
+      const p = new URLSearchParams();
+      p.set('action', 'TEMPLATE'); p.set('text', ev.name); p.set('dates', dates[0] + '/' + dates[1]);
+      if (where) p.set('location', where);
+      p.set('details', text);
+      window.open('https://calendar.google.com/calendar/render?' + p.toString(), '_blank', 'noopener');
+      return;
+    }
+    const icsEsc = function (v) { return String(v || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); };
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Eventually//Events//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+      'BEGIN:VEVENT', 'UID:' + icsEsc(ev.id) + '@eventually-app.com', 'DTSTAMP:' + utc(new Date()),
+      allDay ? 'DTSTART;VALUE=DATE:' + dates[0] : 'DTSTART:' + dates[0],
+      allDay ? 'DTEND;VALUE=DATE:' + dates[1] : 'DTEND:' + dates[1],
+      'SUMMARY:' + icsEsc(ev.name)];
+    if (where) lines.push('LOCATION:' + icsEsc(where));
+    lines.push('DESCRIPTION:' + icsEsc(text), 'URL:' + link, 'END:VEVENT', 'END:VCALENDAR');
+    const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = (String(ev.name || 'event').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'event') + '.ics';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    window.EventuallyToast('Calendar file ready — open it to add the event.');
+  }
   function cardShare(btn, ev) {
     if (!ev) return;
     const url = btn.dataset.url || cardShareUrl(ev);
@@ -2248,7 +2293,7 @@
       // First swipe past the picture: the forecast, and the registration box if it takes sign-ups.
       onDetails: function (card, id) {
         if (!D.getById(id) || !card) return;
-        paintEventWeather(card.querySelector('.cc-info'));
+        paintEventWeather(card);                  // the map's label card, or Details when there's no map
         mountRegistration(card.querySelector('.reg-box'));
       },
       // The Listen page appears only if this finds an approved clip (native events only).
@@ -2260,6 +2305,7 @@
       onLive: function (box, id) {
         return window.EventuallyUpdates ? window.EventuallyUpdates.mount(box, id) : Promise.resolve(false);
       },
+      onCalendar: function (id) { addToCalendar(D.getById(id)); },
       // Old cards are about to go: close their live-update sockets.
       beforeClear: function (feed) {
         if (!window.EventuallyUpdates) return;
