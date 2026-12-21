@@ -34,7 +34,7 @@ window.EVENTUALLY_CONFIG = {
   // and date in WhatsApp/iMessage/etc. and sends people straight on to the event here.
   // EMPTY = shared links go directly to the app (general Eventually preview). Fill only
   // once the Worker answers, e.g. 'https://e.eventually-app.com'.
-  shareBase: '',
+  shareBase: 'https://e.eventually-app.com',   // live 2026-12-21 (Worker eventually-share + route e.eventually-app.com/*)
   // AI Host premium voice (Plus-only). Set host.elevenlabs false to keep everyone on the
   // on-device browser voice. The provider itself is chosen in the admin portal.
   host: { elevenlabs: true }
