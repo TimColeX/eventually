@@ -3923,10 +3923,11 @@
     // 1440px, so the new design keeps both one tap away here.
     if (CARDS) h += '<button class="dd-item" data-act="privacy">Privacy</button><button class="dd-item" data-act="terms">Terms</button>';
     if (user) h += '<div class="dd-sep"></div><button class="dd-item dd-muted" data-act="signout">Sign Out</button>';
-    // The other design, one tap away either way (cards are the default since 2026-12-21).
-    h += '<div class="dd-sep"></div>' + (CARDS
-      ? '<button class="dd-item dd-muted" data-act="classic">Use the classic design</button>'
-      : '<button class="dd-item dd-muted" data-act="cards">Use the new design</button>');
+    /* No 'Use the classic design' item in the new design (owner, 2026-12-21: not needed,
+       and it made the new one look optional). Classic is still reachable by URL only
+       (?ui=classic) as a support/rollback escape hatch; anyone already ON classic keeps
+       a way back to the new design. */
+    if (!CARDS) h += '<div class="dd-sep"></div><button class="dd-item dd-muted" data-act="cards">Use the new design</button>';
     dropdown.innerHTML = h;
   }
   function openMenu() { buildDropdown(); dropdown.classList.add('show'); menuBtn.setAttribute('aria-expanded', 'true'); }
