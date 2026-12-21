@@ -321,6 +321,20 @@
     this._flying = true;
   };
 
+  /* Fly to a place, but land it at `screenY` instead of the centre — used by the new
+     design so a city turns to sit ABOVE the half-way card rather than behind it, with
+     the globe itself staying centred (owner, 2026-12-21). Done with tilt alone: a
+     point `a` radians above the centre line draws sin(a)·R·persp px higher. */
+  Globe.prototype.flyToAt = function (lat, lon, screenY) {
+    this.flyTo(lat, lon);
+    if (screenY == null || !isFinite(screenY)) return;
+    const R = this.baseR * this.targetZoom, want = this.cy - screenY;
+    if (!(want > 0) || !(R > 0)) return;
+    let a = Math.asin(Math.min(0.95, want / R));
+    for (let i = 0; i < 3; i++) a = Math.asin(Math.min(0.95, want / (R * (2.6 / (2.6 - Math.cos(a))))));
+    this.targetRotX = Math.max(-1.3, Math.min(1.3, lat * DEG - a));
+  };
+
   Globe.prototype._hoverTest = function (mx, my) {
     const id = this._pick(mx, my, 20);
     if (id !== this.hoverId) {
@@ -356,8 +370,10 @@
     if (this._flying) {
       this.rotY += (this.targetRotY - this.rotY) * 0.08;
       this.rotX += (this.targetRotX - this.rotX) * 0.08;
-      if (Math.abs(this.targetRotY - this.rotY) < 0.01) this._flying = false;
-    } else if (!this.dragging && !this.paused) {
+      // Both axes must arrive: a second fly to the SAME longitude (only the tilt
+      // changing) used to stop after one frame, leaving the tilt half-done.
+      if (Math.abs(this.targetRotY - this.rotY) < 0.01 && Math.abs(this.targetRotX - this.rotX) < 0.01) this._flying = false;
+    } else if (!this.dragging && !this.paused && !this.holdSpin) {   // holdSpin: a card is open (src/cards.js)
       this.rotY += this.spin;
     }
 

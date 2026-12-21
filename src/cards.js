@@ -141,9 +141,9 @@
           '<span class="cc-av" aria-hidden="true" style="background:' + esc(v.color) + '">' + esc((v.category || '•').charAt(0)) + '</span>' +
           '<span class="cc-hd-txt"><b class="cc-name">' + esc(v.name) + '</b>' +
             '<span class="cc-sub">' + when + (v.city ? ' · ' + esc(v.city) : '') + '</span></span>' +
-          '<button type="button" class="cc-next" aria-label="' + (i + 1 < n ? 'Next event, ' + (i + 2) + ' of ' + n : 'Last event here') + '"' + (i + 1 < n ? '' : ' disabled') + '>' +
-            (i + 1) + ' / ' + n + (i + 1 < n ? ' <span aria-hidden="true">›</span>' : '') + '</button>' +
         '</header>' +
+        // The dots sit ON the picture (as Instagram's do), so the button row rides up under it.
+        '<div class="cc-mwrap">' +
         '<div class="cc-media">' +
           '<div class="cc-slide cc-pic" data-pic="' + esc(v.id) + '">' + picHTML(v) + '</div>' +
           '<div class="cc-slide cc-info">' +
@@ -165,8 +165,16 @@
           '<button type="button" class="cc-dot on" data-slide="0" aria-label="Picture" aria-pressed="true"></button>' +
           '<button type="button" class="cc-dot" data-slide="1" aria-label="Details" aria-pressed="false"></button>' +
         '</div>' +
-        '<div class="cc-acts">' + H.actionsHTML(ev) +
-          '<button type="button" class="cc-swipe" data-slide="1">Details <span aria-hidden="true">›</span></button></div>' +
+        '</div>' +
+        // ONE LINE (owner, 2026-12-21): Like · Going · Save on the left, Details in the exact
+        // centre, Share + the 1 / N counter on the right — two halves of equal weight.
+        '<div class="cc-bar">' +
+          '<div class="cc-acts">' + H.actionsHTML(ev) + '</div>' +
+          '<button type="button" class="cc-swipe" data-slide="1">Details <span aria-hidden="true">›</span></button>' +
+          '<div class="cc-right">' + (H.shareHTML ? H.shareHTML(ev) : '') +
+          '<button type="button" class="cc-next" aria-label="' + (i + 1 < n ? 'Next event, ' + (i + 2) + ' of ' + n : 'Last event here') + '"' + (i + 1 < n ? '' : ' disabled') + '>' +
+            (i + 1) + ' / ' + n + (i + 1 < n ? ' <span aria-hidden="true">›</span>' : '') + '</button></div>' +
+        '</div>' +
         (v.desc ? '<p class="cc-cap"><b>' + esc(v.name) + '</b> ' + esc(v.desc) + '</p>' : '') +
       '</article>';
   }
@@ -391,6 +399,10 @@
     open: open,
     close: close,
     isOpen: function () { return state !== 'closed'; },
+    // Where a city should sit on screen so it shows ABOVE the half-way card: about 60%
+    // of the way down the clear band between the top bar and the card (its spike rises
+    // from there, into the band).
+    cityY: function () { if (!H) return null; const t = topPx(); return Math.round(t + (t + peekY() - t) * 0.6); },
     state: function () { return state; }
   };
 })();

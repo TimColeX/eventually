@@ -2571,13 +2571,6 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .cc-live { color: var(--clay); font-weight: 700; }
-.cc-next {
-  flex: none; min-height: 32px; padding: 0 11px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--line-2); background: var(--paper); color: var(--ink);
-  font: 700 11px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-.cc-next:hover:not(:disabled) { border-color: var(--clay); color: var(--clay); }
-.cc-next:disabled { color: var(--hint); cursor: default; }
 
 /* The picture, and the details slide behind it (swipe left). */
 .cc-media {
@@ -2629,40 +2622,67 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
 .cc-more { background: var(--paper); color: var(--ink); border: 1px solid var(--line-2); }
 .cc-more:hover { border-color: var(--clay); color: var(--clay); }
 
-/* Picture / details dots — small to see, full-size to tap. */
-.cc-dots { flex: none; display: flex; justify-content: center; gap: 2px; padding-top: 4px; }
-.cc-dot { width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
-.cc-dot::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); transition: background .2s, transform .2s; }
-.cc-dot.on::before { background: var(--clay); transform: scale(1.15); }
+/* Picture / details dots — ON the picture, as Instagram's are, so the bar rides up. */
+.cc-mwrap { position: relative; flex: none; }
+.cc-dots {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
+  display: flex; padding: 0 3px; border-radius: 999px;
+  background: rgba(33,26,21,.30); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.cc-dot { width: 18px; height: 18px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.cc-dot::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.5); transition: background .2s, transform .2s; }
+.cc-dot.on::before { background: #fff; transform: scale(1.15); }
 
-.cc-acts { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 10px; }
+/* THE BAR (owner, 2026-12-21): one straight line — Like · Going · Save | DETAILS | Share · 1/N.
+   EVEN SPACING: all six controls are spread with identical gaps (space-between; the two
+   group wrappers are display:contents so the buttons are the flex items). Details lands in
+   the exact centre because both halves are the same width: three 32px icons on the left,
+   one icon plus a 64px counter on the right. */
+.cc-bar { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 0; }   /* 12 + the icon inset ≈ the 16px edge of the avatar and caption */
+.cc-acts, .cc-right { display: contents; }
 .cc-act {
-  display: inline-flex; align-items: center; gap: 5px; min-height: 42px; padding: 0 9px;
-  border: 0; border-radius: 999px; background: none; cursor: pointer;
-  font: 600 13px var(--font); color: var(--ink);
+  position: relative; flex: none; width: 32px; height: 40px; padding: 0; display: grid; place-items: center;
+  border: 0; border-radius: 10px; background: none; cursor: pointer; color: var(--ink);
 }
 .cc-act:hover { background: var(--sand); }
-.cc-act .ic { font-size: 19px; line-height: 1; }
-.cc-act.on .ic { color: var(--clay); }
-.cc-act .n { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.cc-act .n:empty { display: none; }
-.cc-act[hidden] { display: none; }
-.cc-swipe {
-  margin-left: auto; min-height: 36px; padding: 0 12px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--line-2); background: var(--paper); color: var(--clay);
-  font: 700 11px var(--mono); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
+.cc-act .ic { display: grid; place-items: center; }
+.cc-act svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: fill .15s, stroke .15s; }
+.cc-act.on svg { stroke: var(--clay); fill: var(--clay); }
+.cc-act.on svg .tick { stroke: #fff; fill: none; }
+.cc-act.ev-share svg { fill: none !important; }
+/* A count rides on the icon's shoulder, so it never widens the row. */
+.cc-act .n {
+  position: absolute; top: 0; right: -6px; min-width: 15px; padding: 0 3px; border-radius: 8px;
+  background: var(--paper); color: var(--muted); font: 700 9.5px/14px var(--mono); font-variant-numeric: tabular-nums;
 }
-.cc-swipe:hover { border-color: var(--clay); }
+.cc-act .n:empty { display: none; }
+/* Details and the counter are a matched pair of pills: same height, border and type. */
+.cc-swipe, .cc-next {
+  flex: none; height: 34px; padding: 0 12px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+  border: 1px solid var(--line-2); background: var(--paper);
+  font: 700 11px var(--mono); letter-spacing: .04em; font-variant-numeric: tabular-nums;
+}
+.cc-swipe { min-width: 100px; color: var(--clay); text-transform: uppercase; }   /* fixed: "Details ›" and "‹ Picture" swap without nudging the row */
+/* Three items left of Details, two right: for equal gaps AND a centred Details the right
+   half must be one gap wider, so the counter carries that gap. With all gaps = g,
+   g = (row − 292px) / 6, where 292 = 3 icons (96) + Details (100) + share (32) + 64. */
+.cc-next { width: calc(64px + (100% - 292px) / 6); min-width: 64px; padding: 0 8px; color: var(--ink); }
+.cc-swipe:hover, .cc-next:hover:not(:disabled) { border-color: var(--clay); }
+.cc-next:hover:not(:disabled) { color: var(--clay); }
+.cc-next:disabled { color: var(--hint); cursor: default; }
+@media (max-width: 359px) {
+  /* The narrowest phones: a touch tighter so the line never wraps. */
+  .cc-bar { padding: 8px 10px 0; }
+  .cc-act { width: 30px; }
+  .cc-act svg { width: 21px; height: 21px; }
+  .cc-swipe { min-width: 88px; padding: 0 9px; font-size: 10.5px; }
+  .cc-next { width: calc(60px + (100% - 268px) / 6); min-width: 60px; padding: 0 6px; font-size: 10.5px; }   /* 268 = 90 + 88 + 30 + 60 */
+}
 .cc-cap {
-  margin: 4px 16px 0; font-size: 13.5px; line-height: 1.5; color: var(--ink);
+  margin: 8px 16px 0; font-size: 13.5px; line-height: 1.5; color: var(--ink);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 .cc-cap b { font-weight: 700; margin-right: 3px; }
-@media (max-width: 420px) {
-  /* Icons and counts on a phone, as Instagram does — each button keeps its aria-label. */
-  .cc-act .lbl { display: none; }
-  .cc-act { padding: 0 10px; }
-}
 
 .cc-empty { padding: 34px 24px 24px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .cc-empty strong { font-size: 17px; font-weight: 800; letter-spacing: -.02em; }

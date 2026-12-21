@@ -1131,6 +1131,7 @@
     if (CARDS) {                               // new design: the swipe-up card instead of the side list
       const origin = cardsTapPoint; cardsTapPoint = null; focusEventId = null;
       CARDS.open({ key: cardsKey(c), events: sortEvents(all, 'soon'), focusId: focusId || null, origin: origin });
+      cardsTurnTo(c.lat, c.lon);
       all.forEach(function (e) { e.clicks++; });
       return;
     }
@@ -1152,6 +1153,7 @@
     setActiveBriefingLocation({ city: o.city || null, lat: +o.lat, lon: +o.lon });
     activeClusterId = null; focusEventId = null;
     if (CARDS) {
+      cardsTurnTo(+o.lat, +o.lon);
       CARDS.open({ key: 'empty:' + city, events: [], empty:
         '<strong>No events in ' + esc(city) + ' today</strong>' +
         '<span>We don\'t have anything listed here yet. Try somewhere else on the globe.</span>' +
@@ -2056,7 +2058,7 @@
       // The symbol and the word separately — setting the button's textContent (as this
       // used to) would wipe its visible label on the first tap.
       const sIc = act.querySelector('.ic'), sLb = act.querySelector('.lbl');
-      if (sIc) { sIc.textContent = on ? '★' : '☆'; if (sLb) sLb.textContent = on ? 'Saved' : 'Save'; }
+      if (sIc) { if (!sIc.querySelector('svg')) sIc.textContent = on ? '★' : '☆'; if (sLb) sLb.textContent = on ? 'Saved' : 'Save'; }
       else act.textContent = on ? '★' : '☆';
       setToggleLabel(act, on, 'Remove from saved', 'Save this event', 'Saved', 'Save');
       // A city you saved something in is a city you have been to, as far as the Passport
@@ -2141,18 +2143,52 @@
     };
   }
   // The same four buttons as the event panel, with the same spans eventAction() updates.
+  /* Line icons, filled clay when on — the event panel keeps its text glyphs. eventAction()
+     leaves an .ic alone when it holds an <svg>, so these survive a tap. */
+  const CARD_IC = {
+    like: '<svg viewBox="0 0 24 24"><path d="M12 20.3s-7.6-4.6-9.4-9.3C1.3 7.6 3.5 4.3 6.9 4.3c2 0 3.7 1.1 5.1 3 1.4-1.9 3.1-3 5.1-3 3.4 0 5.6 3.3 4.2 6.7-1.8 4.7-9.3 9.3-9.3 9.3z"/></svg>',
+    attend: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path class="tick" d="M8.2 12.4l2.6 2.6 5-5.4"/></svg>',
+    save: '<svg viewBox="0 0 24 24"><path d="M6.8 3.8h10.4c.6 0 1 .4 1 1v15.6L12 16.3l-6.2 4.1V4.8c0-.6.4-1 1-1z"/></svg>',
+    share: '<svg viewBox="0 0 24 24"><path d="M20.6 3.4 10.3 13.7"/><path d="M20.6 3.4l-6.4 17.2-3.9-6.9-6.9-3.9z"/></svg>'
+  };
   function cardActionsHTML(ev) {
     const saved = P.isSaved(ev.id);
+    const n = function (x) { return '<span class="n">' + (x > 0 ? x.toLocaleString() : '') + '</span>'; };
     return '' +
       '<button type="button" class="ev-like cc-act' + (ev.userLiked ? ' on' : '') + '" data-act="like" aria-pressed="' + (ev.userLiked ? 'true' : 'false') + '"' +
-        ' aria-label="' + (ev.userLiked ? 'Remove like' : 'Like this event') + '"><span class="ic" aria-hidden="true">♥</span><span class="lbl">Like</span><span class="n">' + (ev.likes > 0 ? ev.likes.toLocaleString() : '') + '</span></button>' +
+        ' aria-label="' + (ev.userLiked ? 'Remove like' : 'Like this event') + '" title="Like"><span class="ic" aria-hidden="true">' + CARD_IC.like + '</span>' + n(ev.likes) + '</button>' +
       '<button type="button" class="ev-attend cc-act' + (ev.userAttending ? ' on' : '') + '" data-act="attend" aria-pressed="' + (ev.userAttending ? 'true' : 'false') + '"' +
-        ' aria-label="' + (ev.userAttending ? "I'm no longer going" : "I'm going") + '"><span class="ic" aria-hidden="true">✓</span><span class="lbl">Going</span><span class="n">' + (ev.attending > 0 ? ev.attending.toLocaleString() : '') + '</span></button>' +
+        ' aria-label="' + (ev.userAttending ? "I'm no longer going" : "I'm going") + '" title="Going"><span class="ic" aria-hidden="true">' + CARD_IC.attend + '</span>' + n(ev.attending) + '</button>' +
       '<button type="button" class="ev-save cc-act' + (saved ? ' on' : '') + '" data-act="save" aria-pressed="' + (saved ? 'true' : 'false') + '"' +
-        ' aria-label="' + (saved ? 'Remove from saved' : 'Save this event') + '"><span class="ic" aria-hidden="true">' + (saved ? '★' : '☆') + '</span><span class="lbl">' + (saved ? 'Saved' : 'Save') + '</span></button>' +
-      (ev.is_native
-        ? '<button type="button" class="ev-share cc-act" data-act="share" hidden aria-label="Share this event\'s page"><span class="ic" aria-hidden="true">↗</span><span class="lbl">Share</span></button>'
-        : '');
+        ' aria-label="' + (saved ? 'Remove from saved' : 'Save this event') + '" title="Save"><span class="ic" aria-hidden="true">' + CARD_IC.save + '</span></button>';
+  }
+  // Every event can be shared now (WhatsApp, Messages … via the phone's share sheet). It
+  // sits on the RIGHT of the centred Details button, beside the counter, so both halves
+  // of the row weigh the same.
+  function cardShareHTML() {
+    return '<button type="button" class="ev-share cc-act" data-act="cardshare" aria-label="Share this event" title="Share">' +
+        '<span class="ic" aria-hidden="true">' + CARD_IC.share + '</span></button>';
+  }
+  /* The link a shared card carries. A native event with a built page shares that page
+     (it has its own picture in the preview); anything else shares a link that opens the
+     app ON this event — ?city/lat/lon is the existing deep link, &event= picks the card. */
+  function cardShareUrl(ev) {
+    const p = new URLSearchParams();
+    p.set('city', ev.city || 'Event'); p.set('lat', (+ev.lat).toFixed(4)); p.set('lon', (+ev.lon).toFixed(4)); p.set('event', ev.id);
+    return location.origin + '/?' + p.toString();
+  }
+  function cardShare(btn, ev) {
+    if (!ev) return;
+    const url = btn.dataset.url || cardShareUrl(ev);
+    const text = ev.name + (ev.city ? ' — ' + ev.city : '') + ', on Eventually';
+    if (navigator.share) {
+      navigator.share({ title: ev.name, text: text, url: url }).catch(function () {});   // dismissing the sheet is fine
+      return;
+    }
+    // No share sheet (most desktops): copy the link so it can be pasted anywhere.
+    const done = function () { window.EventuallyToast('Link copied — paste it into WhatsApp, Messages or anywhere.'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () { window.prompt('Copy this link:', url); });
+    else window.prompt('Copy this link:', url);
   }
   // Opened from a search for ONE event: show it first, with the rest of its city behind it.
   function cardsOpenEvent(id) {
@@ -2161,6 +2197,14 @@
     if (near && near.cluster && near.km <= NEAR_OPEN_KM) { openPlace(near.cluster.id, id); return; }
     setActiveBriefingLocation({ city: ev.city || null, lat: ev.lat, lon: ev.lon });
     CARDS.open({ key: 'ev:' + id, events: [ev] });
+    cardsTurnTo(ev.lat, ev.lon);
+  }
+  /* The globe stays centred; it TURNS so the city lands above the half-way card, and
+     stops spinning while the card is up so the city stays there (owner, 2026-12-21). */
+  function cardsTurnTo(lat, lon) {
+    if (lat == null || lon == null || !isFinite(lat) || !isFinite(lon)) return;
+    globe.holdSpin = true;
+    if (globe.flyToAt) globe.flyToAt(+lat, +lon, CARDS.cityY()); else globe.flyTo(+lat, +lon);
   }
   // The circled house: sinks the card; with no card up, it is the old "back to my area".
   /* One tap does both (owner, 2026-12-21): the card sinks AND, when you are looking at
@@ -2174,13 +2218,17 @@
     CARDS.init({
       view: cardView,
       actionsHTML: cardActionsHTML,
+      shareHTML: cardShareHTML,
       get: function (id) { return D.getById(id); },
       ensureImages: ensureImages,
-      onAction: function (btn, id) { eventAction(btn, D.getById(id)); },
+      onAction: function (btn, id) {
+        if (btn.dataset.act === 'cardshare') { cardShare(btn, D.getById(id)); return; }
+        eventAction(btn, D.getById(id));
+      },
       openDetails: function (id) { openEvent(id); },
       onTicket: function (id) { const ev = D.getById(id); if (ev) { ev.clicks++; updateStats(); } },
       onNear: function (id) { openPlace(id); },
-      onClosed: function () { activeClusterId = null; },
+      onClosed: function () { activeClusterId = null; globe.holdSpin = false; },
       // The details slide was opened: its forecast and (native events) the hosts' EventCast.
       onDetails: function (slide, id) {
         const ev = D.getById(id); if (!ev || !slide) return;
@@ -2195,7 +2243,7 @@
           const id = btn.closest('.cc').dataset.id;
           Sh.pathFor(id).then(function (p) {
             if (!p || !btn.isConnected) return;
-            btn.dataset.url = location.origin + p; btn.hidden = false;
+            btn.dataset.url = location.origin + p;
           }, function () {});
         });
       }
@@ -2290,7 +2338,8 @@
     const lat = parseFloat(q.get('lat')), lon = parseFloat(q.get('lon'));
     track('city_search', city);
     if (Number.isFinite(lat) && Number.isFinite(lon)) {
-      goToSearchResult({ lat: lat, lon: lon, city: city, explore: true });
+      // &event= (a shared card) opens that event itself once its area has loaded.
+      goToSearchResult({ lat: lat, lon: lon, city: city, explore: true, eventId: (q.get('event') || '').trim() || undefined });
       return;
     }
     // No coordinates (a hand-typed or older link) — fall back to the geocoder.
