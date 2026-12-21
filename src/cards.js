@@ -33,6 +33,7 @@
   let root, sheet, feed, grab, ghost;
   let state = 'closed';                   // closed | peek | full
   let list = [], key = null, closeTimer = null;
+  let sharedId = null;                    // the event a shared link opened, labelled "Shared with you"
   let drag = null, justDragged = false;
 
   /* ---------- geometry ---------- */
@@ -282,7 +283,10 @@
           (v.native ? '<div class="cc-slide cc-listen" data-page="listen" hidden><span class="cc-cat">EventCast</span>' +
             '<div class="evd-ec cc-ec" hidden></div></div>' : '') +
         '</div>' +
-        '<div class="cc-pbadges">' + badgesHTML(v) +
+        '<div class="cc-pbadges">' +
+          // Arrived by a shared link (owner, 2026-12-21): says why THIS event is first.
+          (ev.id === sharedId ? '<span class="cc-badge is-shared"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>Shared with you</span>' : '') +
+          badgesHTML(v) +
           (v.native && v.live ? '<button type="button" class="cc-updchip" data-goto="about" hidden>● Live updates</button>' : '') + '</div>' +
         // The dots sit ON the page (as Instagram's do), just above the booking strip.
         '<div class="cc-dots" role="group" aria-label="Pages"></div>' +
@@ -448,6 +452,8 @@
     clearTimeout(closeTimer);
     const wasOpen = state !== 'closed';
     const keepId = wasOpen && o.key === key && !o.focusId ? ((currentCard() || {}).dataset || {}).id : null;
+    if (o.shared && o.focusId) sharedId = o.focusId;
+    else if (!(wasOpen && o.key === key)) sharedId = null;     // a new place, not a refresh: the label goes
     key = o.key;
     list = (o.events || []).slice(0, CAP);
     /* THE EVENT ASKED FOR GOES FIRST (owner, 2026-12-21: a shared link landed on the city
@@ -482,6 +488,7 @@
   function close() {
     if (state === 'closed') return;
     state = 'closed';
+    sharedId = null;
     root.classList.remove('is-peek', 'is-full');
     setY(vh(), true);
     stopAudio();

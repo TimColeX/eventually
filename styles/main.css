@@ -2682,6 +2682,9 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
 .cc:not([data-on="picture"]) .cc-pbadges > * { pointer-events: none; }
 .cc-badge.is-cat { background: rgba(255,255,255,.94); color: var(--ink); gap: 6px; }
 .cc-badge.is-cat i { width: 8px; height: 8px; border-radius: 50%; }
+/* "Shared with you" (owner, 2026-12-21): ink, so it reads apart from the clay Featured. */
+.cc-badge.is-shared { background: var(--ink); color: #fff; gap: 5px; }
+.cc-badge.is-shared svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 /* Organiser's live updates: a chip beside the badges that opens their page. */
 .cc-updchip {
   height: 22px; padding: 0 10px; border-radius: 999px; border: 0; cursor: pointer;

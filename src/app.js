@@ -1131,7 +1131,7 @@
     const all = visibleEvents(c), n = all.length;
     if (CARDS) {                               // new design: the swipe-up card instead of the side list
       const origin = cardsTapPoint; cardsTapPoint = null; focusEventId = null;
-      CARDS.open({ key: cardsKey(c), events: sortEvents(all, 'soon'), focusId: focusId || null, origin: origin, full: full });
+      CARDS.open({ key: cardsKey(c), events: sortEvents(all, 'soon'), focusId: focusId || null, origin: origin, full: full, shared: full });
       cardsTurnTo(c.lat, c.lon);
       all.forEach(function (e) { e.clicks++; });
       return;
@@ -2345,7 +2345,7 @@
     const near = clusterForSearch({ city: ev.city, lat: ev.lat, lon: ev.lon });
     if (near && near.cluster && near.km <= NEAR_OPEN_KM) { openPlace(near.cluster.id, id, full ? { full: true } : undefined); return; }
     setActiveBriefingLocation({ city: ev.city || null, lat: ev.lat, lon: ev.lon });
-    CARDS.open({ key: 'ev:' + id, events: [ev], focusId: id, full: full });
+    CARDS.open({ key: 'ev:' + id, events: [ev], focusId: id, full: full, shared: full });
     cardsTurnTo(ev.lat, ev.lon);
   }
   /* The globe stays centred; it TURNS so the city lands above the half-way card, and
