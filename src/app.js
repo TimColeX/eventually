@@ -1819,7 +1819,7 @@
     if (!id) return;
     if (!D.getById(id)) return;                        // events not loaded yet → try again later
     try { sessionStorage.removeItem(PENDING_EVENT_KEY); } catch (e) {}
-    openEvent(id);
+    if (CARDS) cardsOpenEvent(id); else openEvent(id);
   }
   // Pinned bar fills in once the 120px banner has scrolled up under it (styles: .evd-bar).
   // 100, not 66: with the banner gone the title sits higher, and the bar's copy of it
@@ -3729,7 +3729,7 @@
     const lat = live ? live.lat : (s ? s.lat : null), lon = live ? live.lon : (s ? s.lon : null);
     savedEl.classList.remove('open');
     if (lat != null && lon != null) globe.flyTo(lat, lon);
-    if (live) setTimeout(function () { openEvent(id); }, 500);
+    if (live) setTimeout(function () { if (CARDS) cardsOpenEvent(id); else openEvent(id); }, 500);
     else window.EventuallyToast("This saved event isn't live right now — showing its location.");
   }
   savedEl.querySelector('.sv-list').addEventListener('click', function (e) {
@@ -3903,7 +3903,10 @@
     // 1440px, so the new design keeps both one tap away here.
     if (CARDS) h += '<button class="dd-item" data-act="privacy">Privacy</button><button class="dd-item" data-act="terms">Terms</button>';
     if (user) h += '<div class="dd-sep"></div><button class="dd-item dd-muted" data-act="signout">Sign Out</button>';
-    if (CARDS) h += '<div class="dd-sep"></div><button class="dd-item dd-muted" data-act="classic">Back to the current design</button>';
+    // The other design, one tap away either way (cards are the default since 2026-12-21).
+    h += '<div class="dd-sep"></div>' + (CARDS
+      ? '<button class="dd-item dd-muted" data-act="classic">Use the classic design</button>'
+      : '<button class="dd-item dd-muted" data-act="cards">Use the new design</button>');
     dropdown.innerHTML = h;
   }
   function openMenu() { buildDropdown(); dropdown.classList.add('show'); menuBtn.setAttribute('aria-expanded', 'true'); }
@@ -3930,6 +3933,7 @@
     else if (act === 'privacy') window.open('privacy.html', '_blank', 'noopener');
     else if (act === 'terms') window.open('terms.html', '_blank', 'noopener');
     else if (act === 'classic') location.href = '/?ui=classic';
+    else if (act === 'cards') location.href = '/?ui=cards';
     // The menu now opens the Advertise PAGE rather than the enquiry form: a business
     // arriving cold needs to know what's on offer before being asked for its details.
     // The form is one tap further on (the page's CTA is /?advertise=1 → openContact),
