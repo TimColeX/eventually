@@ -2089,7 +2089,19 @@
         act.classList.toggle('on', ev.userLiked); act.querySelector('.n').textContent = ev.likes > 0 ? ev.likes.toLocaleString() : '';
         setToggleLabel(act, ev.userLiked, 'Remove like', 'Like this event', 'Liked', 'Like');
         if (acctEnabled()) A.setUserEvent('like', ev.id, snap(ev), ev.userLiked);
-        window.EventuallyToast(ev.userLiked ? 'Liked.' : 'Like removed.');
+        /* Like ≠ Save (owner, 2026-12-21: a liked event "didn't count" in Calendar & Saved).
+           The first like on a device says so once, with a one-tap Save. */
+        let likeTip = false;
+        if (ev.userLiked && !P.isSaved(ev.id)) { try { likeTip = !localStorage.getItem('eventually.likeTip'); if (likeTip) localStorage.setItem('eventually.likeTip', '1'); } catch (e) {} }
+        if (likeTip) {
+          window.EventuallyToast('Liked. To add it to your calendar, save it with the bookmark.', 7000, {
+            label: 'Save it',
+            onTap: function () {
+              const sb = act.parentNode && act.parentNode.querySelector('[data-act="save"]');
+              if (sb && !P.isSaved(ev.id)) eventAction(sb, ev);
+            }
+          });
+        } else window.EventuallyToast(ev.userLiked ? 'Liked.' : 'Like removed.');
       } else {
         ev.userAttending = !ev.userAttending; ev.attending = Math.max(0, ev.attending + (ev.userAttending ? 1 : -1));
         if (ev.userAttending) { P.markAttended(ev.id); P.noteCity(ev.city, ev.country); }
@@ -2167,6 +2179,10 @@
     save: '<svg viewBox="0 0 24 24"><path d="M6.8 3.8h10.4c.6 0 1 .4 1 1v15.6L12 16.3l-6.2 4.1V4.8c0-.6.4-1 1-1z"/></svg>',
     share: '<svg viewBox="0 0 24 24"><path d="M20.6 3.4 10.3 13.7"/><path d="M20.6 3.4l-6.4 17.2-3.9-6.9-6.9-3.9z"/></svg>'
   };
+  /* SAVED = THE BOOKMARK, everywhere (owner, 2026-12-21: the card's Save is a bookmark but
+     Calendar & Saved still said "tap the ☆" and marked saved days with ★, while the heart
+     is Like). One small inline glyph, the same path as the card's Save button. */
+  const BM_IC = '<svg class="bm-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.8 3.8h10.4c.6 0 1 .4 1 1v15.6L12 16.3l-6.2 4.1V4.8c0-.6.4-1 1-1z"/></svg>';
   function cardActionsHTML(ev) {
     const saved = P.isSaved(ev.id);
     const n = function (x) { return '<span class="n">' + (x > 0 ? x.toLocaleString() : '') + '</span>'; };
@@ -3573,7 +3589,7 @@
       //   ★ (with a count past one)       → events you've saved that day
       // Saved days used to be the dots; that meaning moved to the ★ when the dot became
       // "what's on", so the two can't be confused.
-      const star = evs.length ? '<span class="sv-star">★' + (evs.length > 1 ? evs.length : '') + '</span>' : '';
+      const star = evs.length ? '<span class="sv-star">' + BM_IC + (evs.length > 1 ? evs.length : '') + '</span>' : '';
       const dot = fy.length ? '<span class="sv-evdot"></span>' : '';
       const tip = [fy.length ? fy.length + ' event' + (fy.length === 1 ? '' : 's') + ' near you' : '',
         evs.length ? evs.length + ' saved' : ''].filter(Boolean).join(' · ');
@@ -3669,9 +3685,9 @@
       titleEl.textContent = 'Pick a day'; countEl.textContent = '';
       listEl.innerHTML = '<div class="sv-empty-state">' + (loc
         ? 'Days with a <b style="color:var(--clay)">●</b> have events near ' + esc(loc.city || 'you') + '. Tap one to see what’s on.' +
-          '<br>Tap the <b>☆</b> on any event to save it — saved days show a <b style="color:var(--clay)">★</b>.'
+          '<br>Tap the <b>' + BM_IC + '</b> on any event to save it — saved days show a <b style="color:var(--clay)">' + BM_IC + '</b>.'
         : 'Set your location (📍 at the top) to see which days have events near you.' +
-          '<br>Tap the <b>☆</b> on any event to save it — it will appear here.') + '</div>';
+          '<br>Tap the <b>' + BM_IC + '</b> on any event to save it — it will appear here.') + '</div>';
       return;
     }
     const d = new Date(svSelKey + 'T00:00:00');
@@ -3686,7 +3702,7 @@
       const t = svTime(ev);
       return '<div class="sv-item" data-id="' + esc(ev.id) + '"' + svZoneTitle(ev) + '>' +
         '<span class="sv-time">' + esc(t) + '</span>' +
-        '<div class="sv-it-main"><div class="sv-it-title">' + (isSaved ? '<span class="sv-it-star" aria-label="Saved">★</span>' : '') + esc(ev.name) + '</div>' +
+        '<div class="sv-it-main"><div class="sv-it-title">' + (isSaved ? '<span class="sv-it-star" aria-label="Saved">' + BM_IC + '</span>' : '') + esc(ev.name) + '</div>' +
           '<div class="sv-it-sub">' + esc(ev.city || '') + (ev.priceLabel ? '<span class="sv-dot">·</span>' + esc(ev.priceLabel) : '') + '</div>' +
         '</div></div>';
     };
@@ -3699,7 +3715,7 @@
     const listView = savedEl.querySelector('.sv-listview');
     const evs = savedEventObjs().sort(function (a, b) { return (a.date || 0) - (b.date || 0); });
     if (!evs.length) {
-      listView.innerHTML = '<div class="sv-empty-state">No saved events.<br>Tap the <b>☆</b> on any event to save it here.</div>';
+      listView.innerHTML = '<div class="sv-empty-state">No saved events.<br>Tap the <b>' + BM_IC + '</b> on any event to save it here.<br><span class="sv-empty-note">The ♥ is a like — it doesn’t add the event here.</span></div>';
       return;
     }
     listView.innerHTML = evs.map(function (ev) {
@@ -4105,7 +4121,7 @@
         '<p>Publishing your own event on Eventually? You get this for free — post updates from <b>My Events</b> while your event is running.</p></details>' : '') +
       '<details><summary>What is the eventually Host?</summary><p>Your live AI radio host. Two presenters talk you through what\'s on, with music playing underneath. It starts by itself after a short countdown when you arrive — press <b>pause</b> any time, and the speaker button turns the music on or off.</p>' +
         '<p>The host talks about <b>the place you\'re looking at</b>: your own area to begin with, then any spike you tap or city you search. When you\'re exploring somewhere else, the <b>My area</b> button (a small house on phones) brings the host and the globe back home. Tap the words under the host to read the full transcript.</p></details>' +
-      '<details><summary>How do I use the calendar &amp; save events?</summary><p>Tap <b>Calendar</b> at the bottom of the screen (or <b>⋯ menu → Calendar &amp; Saved</b>). A small orange dot under a date means there are events near your location that day, matched to your interests — tap the date to see them. Tap the ☆ on any event to save it; saved days are marked with a ★ on the calendar. A <b>“For you”</b> section suggests more nearby events you might like. You can choose your interests in your <b>Passport</b>.</p></details>' +
+      '<details><summary>How do I use the calendar &amp; save events?</summary><p>Open <b>⋯ menu → Calendar &amp; Saved</b>. A small orange dot under a date means there are events near your location that day, matched to your interests — tap the date to see them. Tap the <b>bookmark</b> on any event to save it; saved days are marked with a bookmark on the calendar. (The <b>heart</b> is a like: it shows you enjoyed it, but doesn’t add it to your calendar.) A <b>“For you”</b> section suggests more nearby events you might like. You can choose your interests in your <b>Passport</b>.</p></details>' +
       '<details><summary>What do “Starts in” countdowns &amp; reminder emails mean?</summary><p>Upcoming events show a live <b>“Starts in”</b> countdown so you know exactly how long until they begin.</p>' +
         '<p>If you\'re signed in, we\'ll email you about events you\'ve saved: a <b>reminder</b> three days before and again two hours before, and a note if one is <b>cancelled, postponed or moved</b>. Both are on unless you turn them off. There\'s also an optional <b>weekly email</b> of what\'s on near you, which is off until you turn it on. You\'ll find all three under <b>Passport → Emails</b>, and every email has an unsubscribe link.</p></details>' +
       '<details><summary>What happens when I tap the event button? Is Eventually free?</summary><p>Eventually is <b>free</b> — browsing, saving, reminders and the AI host cost nothing. Each event links to its official source: <b>Get Tickets</b> for ticketed events (e.g. Ticketmaster) to buy there, or <b>View event</b> for free and community listings (like a university or library) to see details and register. You always book directly with the seller or organiser.</p>' +
