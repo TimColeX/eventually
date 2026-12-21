@@ -1491,7 +1491,7 @@
           '<button class="ev-save evd-act' + (P.isSaved(ev.id) ? ' on' : '') + '" data-act="save"' +
             ' aria-pressed="' + (P.isSaved(ev.id) ? 'true' : 'false') + '"' +
             ' aria-label="' + (P.isSaved(ev.id) ? 'Remove from saved' : 'Save this event') + '"' +
-            ' title="' + (P.isSaved(ev.id) ? 'Saved' : 'Save') + '"><span class="ic" aria-hidden="true">' + (P.isSaved(ev.id) ? '★' : '☆') + '</span><span class="lbl">' + (P.isSaved(ev.id) ? 'Saved' : 'Save') + '</span></button>' +
+            ' title="' + (P.isSaved(ev.id) ? 'Saved' : 'Save') + '"><span class="ic" aria-hidden="true">' + BM_IC + '</span><span class="lbl">' + (P.isSaved(ev.id) ? 'Saved' : 'Save') + '</span></button>' +
           // Native events only, and revealed by mountShare() once the page is known to
           // exist — a Share button that leads to a 404 is worse than none.
           (ev.is_native
