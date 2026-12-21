@@ -214,10 +214,12 @@
       : [v.dest ? 'Booking on ' + esc(v.dest) : '', v.sources ? 'Found on ' + v.sources + ' sources' : ''].filter(Boolean).join(' · ') || 'Details from the organiser or seller';
     return '<div class="cc-slide cc-info" data-page="about">' +
       '<div class="cc-badges">' + badges + '</div>' +
-      '<h3 class="cc-title">' + esc(v.name) + '</h3>' +
-      '<p class="cc-row"><b>' + esc(v.longDate) + '</b><span>' + esc(v.time) + (v.end ? '–' + esc(v.end) : '') +
-        (v.tz ? ' <em class="cc-tz">' + esc(v.tz) + '</em>' : '') + '</span></p>' +
-      (where ? '<p class="cc-row"><b>' + esc(where) + '</b>' + (whereSub ? '<span>' + esc(whereSub) + '</span>' : '') + '</p>' : '') +
+      // The title, date and start time are already in the header (owner, 2026-12-21):
+      // this page holds only what the header does not — where, when it ends, the zone.
+      (where ? '<p class="cc-row"><i class="cc-fl">Where</i><b>' + esc(where) + '</b>' + (whereSub ? '<span>' + esc(whereSub) + '</span>' : '') + '</p>' : '') +
+      ((v.endFull || v.tz) ? '<p class="cc-row"><i class="cc-fl">' + (v.endFull ? 'Ends' : 'Time zone') + '</i>' +
+        (v.endFull ? '<b>' + esc(v.endFull) + '</b>' : '') +
+        '<span>' + (v.tz ? 'Local time at the venue <em class="cc-tz">' + esc(v.tz) + '</em>' : 'Local time at the venue') + '</span></p>' : '') +
       // Forecast for the start time — filled in by app.js, hidden until one arrives.
       (hasPlace(v) ? '<p class="evd-wx cc-wx" data-when="' + v.whenMs + '" data-lat="' + v.lat + '" data-lon="' + v.lon + '" hidden></p>' : '') +
       (v.native && v.live ? '<div class="live-updates cc-updbox" hidden></div>' : '') +
@@ -248,7 +250,6 @@
           '<div class="cc-slide cc-pic" data-page="picture" data-pic="' + esc(v.id) + '">' + picHTML(v) + '</div>' +
           aboutHTML(v) +
           (v.reg ? '<div class="cc-slide cc-regp" data-page="register"><span class="cc-cat">Register</span>' +
-            '<h3 class="cc-title">' + esc(v.name) + '</h3>' +
             '<div class="reg-box" data-reg="' + esc(v.id) + '"><div class="reg-loading">Checking places…</div></div></div>' : '') +
           mapPageHTML(v) +
           // The hosts' EventCast — a page of its own, shown only once a clip is found.
@@ -297,6 +298,7 @@
       if (el) feed.scrollTop = el.offsetTop;
     }
     requestAnimationFrame(markLongCaptions);
+    syncHint();
   }
   // "more" only where there IS more — a button that reveals nothing is worse than none.
   /* A card TALLER than the feed (a short phone, or an opened description) gets a second
@@ -352,6 +354,13 @@
   function goPage(card, name) {
     const i = pagesOf(card).map(function (p) { return p.dataset.page; }).indexOf(name);
     if (i >= 0) showSlide(card, i);
+  }
+  // The 'more events' hint shows while there IS another event below the one in view.
+  function syncHint() {
+    if (!root) return;
+    const c = list.length > 1 ? currentCard() : null;
+    const nx = c && c.nextElementSibling;
+    root.classList.toggle('has-more', !!(nx && nx.classList.contains('cc')));
   }
   function currentCard() {
     const cards = feed.querySelectorAll('.cc'); let best = null, bd = Infinity;
@@ -497,7 +506,10 @@
         '<button type="button" class="cs-grab" aria-label="Open the card"><span aria-hidden="true"></span></button>' +
         '<div class="cs-feed"></div>' +
       '</div>' +
-      '<div class="cs-ghost" aria-hidden="true"></div>';
+      '<div class="cs-ghost" aria-hidden="true"></div>' +
+      // Under the play bar (owner, 2026-12-21): people didn't know the feed goes on.
+      '<p class="cs-hint" aria-hidden="true"><span class="k-touch">Swipe up to see more events</span>' +
+        '<span class="k-desk">Scroll to see more events</span></p>';
     document.body.appendChild(root);
     sheet = root.querySelector('.cs');
     feed = root.querySelector('.cs-feed');
@@ -514,6 +526,7 @@
     // cancels the gesture half-way (found in testing, 2026-12-20).
     sheet.addEventListener('dragstart', function (e) { e.preventDefault(); });
     sheet.addEventListener('click', onClick, true);
+    feed.addEventListener('scroll', syncHint, { passive: true });
     // A mouse wheel or trackpad in the peek opens the card, as a swipe up would.
     sheet.addEventListener('wheel', function (e) { if (state === 'peek' && e.deltaY > 12) go('full'); }, { passive: true });
     document.addEventListener('keydown', function (e) {

@@ -2501,6 +2501,18 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
    control on the card, on the cream globe and in the menu shade alike. */
 .ui-cards .ai-host { background: var(--sand); border-color: var(--ink);   /* black outline so the bar stands out (owner, 2026-12-21) */
   box-shadow: 0 10px 30px rgba(33,26,21,.22); }
+/* With the cards open the bar lifts a little, and a quiet line under it says the feed goes
+   on (owner, 2026-12-21). "Scroll" on a mouse-and-trackpad computer, "Swipe up" on touch. */
+.ui-cards body.cards-open .ai-host { bottom: calc(26px + env(safe-area-inset-bottom, 0px)); }
+.cs-hint {
+  position: fixed; left: 0; right: 0; bottom: calc(7px + env(safe-area-inset-bottom, 0px)); z-index: 2; margin: 0;
+  text-align: center; font: 500 11px/14px var(--font); letter-spacing: .01em; color: var(--faint);
+  pointer-events: none; opacity: 0; transition: opacity .3s;
+}
+.cards.open.has-more .cs-hint { opacity: 1; }
+.cs-hint .k-desk { display: none; }
+@media (hover: hover) and (pointer: fine) { .cs-hint .k-touch { display: none; } .cs-hint .k-desk { display: inline; } }
+@media (prefers-reduced-motion: reduce) { .cs-hint { transition: none; } }
 .ui-cards .ah-play { width: 48px; height: 48px; }
 .ui-cards .ah-wave { order: 1; }
 /* The circled house — always there in the new design. Clay when it has somewhere to
@@ -2633,6 +2645,7 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
 .cc-badge.is-live { background: #F6DCD2; color: var(--ember); }
 .cc-badge.is-past { background: var(--line); color: var(--muted); }
 .cc-tz { font-style: normal; font: 700 10px var(--mono); padding: 1px 5px; border-radius: 5px; background: var(--line); color: var(--muted); }
+.cc-fl { display: block; font: 700 10px var(--mono); font-style: normal; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin-bottom: 1px; }
 .cc-fine { margin: auto 0 0; padding-top: 2px; font-size: 11px; line-height: 1.45; color: var(--faint); }
 .cc-fine a { color: var(--muted); }
 .cc-cat { display: inline-flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }

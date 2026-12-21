@@ -2142,6 +2142,13 @@
       whenMs: ev.date.getTime(),
       // For the Details page — the same facts the event panel shows.
       end: (ev.endsAt && !ev.timeTbc) ? inZone(new Date(ev.endsAt), { hour: 'numeric', minute: '2-digit' }) : '',
+      // 'Ends 10:00 AM', or with its date when it ends on another day ('Ends Tue, Apr 6 · 10:00 AM').
+      endFull: (function () {
+        if (!ev.endsAt || ev.timeTbc) return '';
+        const e = new Date(ev.endsAt), dk = { year: 'numeric', month: '2-digit', day: '2-digit' };
+        const t = inZone(e, { hour: 'numeric', minute: '2-digit' });
+        return inZone(e, dk) === inZone(ev.date, dk) ? t : inZone(e, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + t;
+      })(),
       tz: (TZ && zone && !ev.timeTbc && !TZ.sameAsLocal(ev.date, zone)) ? (TZ.abbr(ev.date, zone) || TZ.label(zone)) : '',
       featured: !!ev.sponsored,
       status: type === 'live' ? ((D.isRun && D.isRun(ev)) ? 'On now' : 'Live today') : (type === 'past' ? 'Past' : ''),
