@@ -3705,6 +3705,26 @@
   // Keep the panel fresh if the user saves/unsaves while it's open.
   function refreshSaved() { if (savedEl.classList.contains('open')) renderSaved(); }
   savedEl.querySelector('.sv-close').addEventListener('click', function () { savedEl.classList.remove('open'); });
+  /* PASSPORT AND CALENDAR & SAVED OPEN LIKE HELP CENTRE (owner, 2026-12-21): centred over
+     the blurred globe instead of sliding in from the side — new design only (the CSS is
+     under .ui-cards). One shared blurred backdrop follows whichever of the two is open,
+     by watching their 'open' class, so the many places that open or close them (menu,
+     Passport → saved row, sign-out, a saved event opening its card …) need no changes.
+     Tapping the backdrop or pressing Esc closes them. */
+  if (CARDS) {
+    const scrim = document.createElement('div');
+    scrim.className = 'pane-scrim'; scrim.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(scrim);
+    const panes = [profileEl, savedEl];
+    const sync = function () { scrim.classList.toggle('open', panes.some(function (p) { return p.classList.contains('open'); })); };
+    panes.forEach(function (p) { new MutationObserver(sync).observe(p, { attributes: true, attributeFilter: ['class'] }); });
+    scrim.addEventListener('click', function () { panes.forEach(function (p) { p.classList.remove('open'); }); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || !scrim.classList.contains('open')) return;
+      const m = document.getElementById('modal'); if (m && m.classList.contains('open')) return;   // a pop-up on top closes first
+      panes.forEach(function (p) { p.classList.remove('open'); });
+    });
+  }
   savedEl.querySelector('.sv-prev').addEventListener('click', function () { svMonth = new Date(svMonth.getFullYear(), svMonth.getMonth() - 1, 1); renderSaved(); });
   savedEl.querySelector('.sv-next').addEventListener('click', function () { svMonth = new Date(svMonth.getFullYear(), svMonth.getMonth() + 1, 1); renderSaved(); });
   savedEl.querySelector('.sv-grid').addEventListener('click', function (e) {

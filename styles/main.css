@@ -2842,3 +2842,33 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
   position: absolute; z-index: 1; left: 0; top: 0; padding: 1px 6px; border-bottom-right-radius: 6px;
   background: rgba(255,255,255,.85); color: var(--muted); font-size: 9.5px; text-decoration: none;
 }
+
+/* ---- New design: Passport and Calendar & Saved open like Help Centre (owner, 2026-12-21) ----
+   Centred over the same blurred, darkened globe as the pop-ups (.modal-backdrop), the same
+   460px width and rounded card, with a short pop-in instead of the side slide. z: the
+   backdrop (44) sits over the cards (28), play bar (29) and top bar (30); the panels (45)
+   over it; pop-ups opened from inside them (60) over both. Classic keeps its drawers. */
+.pane-scrim {
+  position: fixed; inset: 0; z-index: 44; background: rgba(33,26,21,.45);
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  opacity: 0; visibility: hidden; transition: opacity .25s, visibility 0s linear .25s;
+}
+.pane-scrim.open { opacity: 1; visibility: visible; transition: opacity .25s; }
+.ui-cards .profile, .ui-cards .saved,
+.ui-cards .profile.open, .ui-cards .saved.open {
+  top: 50%; left: 50%; right: auto; bottom: auto;
+  width: 460px; max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px);
+  border-color: var(--line);
+}
+.ui-cards .profile, .ui-cards .saved {
+  transform: translate(-50%, -50%) scale(.96); opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .22s, transform .28s cubic-bezier(.22,1,.36,1), visibility 0s linear .28s;
+}
+.ui-cards .profile.open, .ui-cards .saved.open {
+  transform: translate(-50%, -50%); opacity: 1; visibility: visible; pointer-events: auto;
+  transition: opacity .22s, transform .28s cubic-bezier(.22,1,.36,1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-cards .profile, .ui-cards .saved, .pane-scrim { transition: none; }
+}
