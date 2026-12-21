@@ -1778,6 +1778,12 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
 .dd-user .avatar { width: 32px; height: 32px; }
 .dd-user strong { font-size: 14px; display: block; }
 .dd-user small { font-family: var(--mono); font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--clay); }
+/* The menu's close button (new design): the pop-ups' round × in the header row. */
+.dd-close { flex: none; margin-left: auto; width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer; background: var(--sand); color: var(--ink); font-size: 13px; line-height: 1; }
+.dd-close:hover { color: var(--clay); }
+.dd-close:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+.dd-top { display: flex; align-items: center; gap: 8px; padding-right: 4px; }
+.dd-top .dd-item { flex: 1 1 auto; min-width: 0; }
 .dd-item {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left;
   min-height: 40px;

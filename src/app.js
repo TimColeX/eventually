@@ -3917,9 +3917,11 @@
   function buildDropdown() {
     const p = P.get();
     let h = '';
+    // A close button on the menu (owner, 2026-12-21), same round × as the pop-ups. New design.
+    const ddX = CARDS ? '<button type="button" class="dd-close" data-act="close" aria-label="Close menu">✕</button>' : '';
     if (user) h += '<div class="dd-user"><span class="avatar">' + user.name[0].toUpperCase() + '</span>' +
-      '<div><strong>' + esc(user.name) + '</strong><small>' + (p.plus ? 'Eventually Plus' : 'Free plan') + '</small></div></div>';
-    else h += '<button class="dd-item dd-primary" data-act="signin">Sign In / Sign Up</button>';
+      '<div><strong>' + esc(user.name) + '</strong><small>' + (p.plus ? 'Eventually Plus' : 'Free plan') + '</small></div>' + ddX + '</div>';
+    else h += (ddX ? '<div class="dd-top">' : '') + '<button class="dd-item dd-primary" data-act="signin">Sign In / Sign Up</button>' + (ddX ? ddX + '</div>' : '');
     // "Profile" → "Passport" (v309). data-act stays `profile`: it is the handler's name,
     // not a label, and renaming it would touch the dispatch for nothing.
     h += '<button class="dd-item" data-act="profile">Passport</button>';
@@ -3952,7 +3954,8 @@
     // The desktop footer (Privacy · Terms) has no room beside the lowered play bar below
     // 1440px, so the new design keeps both one tap away here.
     if (CARDS) h += '<button class="dd-item" data-act="privacy">Privacy</button><button class="dd-item" data-act="terms">Terms</button>';
-    if (user) h += '<div class="dd-sep"></div><button class="dd-item dd-muted" data-act="signout">Sign Out</button>';
+    // New design: Sign Out lives in Passport only (owner, 2026-12-21: it was in both).
+    if (user && !CARDS) h += '<div class="dd-sep"></div><button class="dd-item dd-muted" data-act="signout">Sign Out</button>';
     /* No 'Use the classic design' item in the new design (owner, 2026-12-21: not needed,
        and it made the new one look optional). Classic is still reachable by URL only
        (?ui=classic) as a support/rollback escape hatch; anyone already ON classic keeps
