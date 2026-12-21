@@ -2496,6 +2496,10 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
   bottom: calc(18px + env(safe-area-inset-bottom, 0px)); height: 64px; z-index: 29;
   padding: 0 10px 0 8px; gap: 12px;  /* z 29: above the card (28), under the top bar (30) so the menu opens over it */
 }
+/* Warm sand, not white (owner, 2026-12-21): a white bar floating over the white card
+   read as part of it. Sand is the brand's own neutral, so the bar now reads as a separate
+   control on the card, on the cream globe and in the menu shade alike. */
+.ui-cards .ai-host { background: var(--sand); border-color: var(--line-2); box-shadow: 0 10px 30px rgba(33,26,21,.22); }
 .ui-cards .ah-play { width: 48px; height: 48px; }
 .ui-cards .ah-wave { order: 1; }
 /* The circled house — always there in the new design. Clay when it has somewhere to
@@ -2670,3 +2674,32 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
 }
 .cc-near em { font-style: normal; font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
 .cards :focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+
+/* ---- the details slide: forecast, map, the hosts' EventCast (2026-12-21) ---- */
+.cc-info .evd-wx { margin: 0; font-size: 12.5px; }
+.cc-info .evd-ec { margin: 0; padding: 11px 12px; gap: 12px; flex: none; }
+.cc-info .evd-ec .ecd-play { width: 46px; height: 46px; }
+.cc-info .evd-ec .ecd-head { font-size: 13px; }
+.cc-map {
+  position: relative; flex: none; height: 132px; border-radius: 12px; overflow: hidden;
+  background: var(--sand); border: 1px solid var(--line-2);
+}
+.cc-map-tiles { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.cc-map-tiles img { position: absolute; width: 256px; height: 256px; max-width: none; pointer-events: none; }
+/* The venue: a clay pin whose point sits exactly on the spot. */
+.cc-pin {
+  position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -27px 0 0 -11px;  /* rotated, the tip sits 15.5px below the centre */
+  border-radius: 50% 50% 50% 0; transform: rotate(-45deg); transform-origin: 50% 50%;
+  background: var(--clay); border: 2px solid #fff; box-shadow: 0 3px 8px rgba(33,26,21,.35);
+}
+.cc-pin::after { content: ''; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; }
+.cc-dir {
+  position: absolute; right: 8px; top: 8px; min-height: 32px; padding: 0 11px; display: inline-flex; align-items: center;
+  border-radius: 999px; background: var(--paper); color: var(--clay); text-decoration: none;
+  font: 700 12px var(--font); box-shadow: 0 2px 8px rgba(33,26,21,.18);
+}
+.cc-dir:hover { background: #FBF3EC; }
+.cc-osm {
+  position: absolute; right: 0; bottom: 0; padding: 1px 6px; border-top-left-radius: 6px;
+  background: rgba(255,255,255,.85); color: var(--muted); font-size: 9.5px; text-decoration: none;
+}

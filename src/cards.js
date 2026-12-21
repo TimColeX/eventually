@@ -2,7 +2,7 @@
  *
  * Design: the "Eventually swipe-up cards concept" canvas (owner, 2026-12-20).
  *   • Tap a spike → the spike's dot grows into a card that stops HALF-WAY (the peek),
- *     with the globe lifted so the place stays in view.
+ *     while the globe stays centred behind it.
  *   • Swipe up (or tap the picture) → the full card. Swipe up again → the next event
  *     here, like a feed. Drag the card's header down → back to the peek / closed.
  *   • Swipe the picture left → the details slide (date, place, tickets, "All details").
@@ -32,7 +32,7 @@
   let H = null;                           // helpers from app.js
   let root, sheet, feed, grab, ghost;
   let state = 'closed';                   // closed | peek | full
-  let list = [], key = null, lifted = 0, closeTimer = null;
+  let list = [], key = null, closeTimer = null;
   let drag = null, justDragged = false;
 
   /* ---------- geometry ---------- */
@@ -58,18 +58,56 @@
     root.style.setProperty('--feed-h', feedH + 'px');
   }
 
-  /* ---------- the globe steps back ---------- */
-  function liftGlobe(origin) {
-    const g = document.getElementById('globe'); if (!g) return;
-    const peekTop = topPx() + peekY();
-    // Keep the tapped spike above the card; with no spike (search), a gentle default.
-    lifted = origin ? Math.max(0, Math.min(origin.y - (peekTop - 80), vh() * 0.32)) : Math.round(vh() * 0.12);
-    g.style.transition = reduced() ? 'none' : 'transform .6s cubic-bezier(.2,.8,.2,1)';
-    g.style.transform = lifted ? 'translateY(' + (-lifted) + 'px)' : '';
+  /* The globe STAYS PUT behind the card (owner, 2026-12-21). It used to slide up so the
+     tapped spike stayed in view; on a phone that read as the whole screen lurching. */
+
+  /* ---------- the little map on the details slide ----------
+     OpenStreetMap tiles, drawn as a few <img>s centred on the venue — no map library,
+     no key. Loaded only when someone actually opens the details slide.
+     ⚠️ OSM's tile servers are for light use; before this design goes to everyone,
+     move to a tile provider with an account (MapTiler / Stadia) — one URL below. */
+  const MAP_Z = 15, TILE = 256;
+  function tileUrl(x, y) { return 'https://tile.openstreetmap.org/' + MAP_Z + '/' + x + '/' + y + '.png'; }
+  function mapTilesHTML(lat, lon) {
+    const n = Math.pow(2, MAP_Z), r = lat * Math.PI / 180;
+    const px = (lon + 180) / 360 * n * TILE;
+    const py = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n * TILE;
+    // Enough tiles to cover a 480 × 150 box around the point, whatever the card's width.
+    const x0 = Math.floor((px - 240) / TILE), x1 = Math.floor((px + 240) / TILE);
+    const y0 = Math.floor((py - 75) / TILE), y1 = Math.floor((py + 75) / TILE);
+    let h = '';
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        if (y < 0 || y >= n) continue;
+        const wx = ((x % n) + n) % n;
+        h += '<img src="' + tileUrl(wx, y) + '" alt="" draggable="false" decoding="async" style="left:' +
+          Math.round(x * TILE - px) + 'px;top:' + Math.round(y * TILE - py) + 'px">';
+      }
+    }
+    return h;
   }
-  function dropGlobe() {
-    const g = document.getElementById('globe'); if (!g) return;
-    g.style.transform = ''; lifted = 0;
+  function mapHTML(v) {
+    if (v.lat == null || v.lon == null || (!v.lat && !v.lon)) return '';
+    const q = encodeURIComponent(v.lat + ',' + v.lon);
+    return '<div class="cc-map" data-lat="' + v.lat + '" data-lon="' + v.lon + '">' +
+      '<span class="cc-map-tiles" aria-hidden="true"></span>' +
+      '<i class="cc-pin" aria-hidden="true"></i>' +
+      '<a class="cc-dir" href="https://www.google.com/maps/search/?api=1&amp;query=' + q + '" target="_blank" rel="noopener">Directions ↗</a>' +
+      '<a class="cc-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>' +
+    '</div>';
+  }
+  // First time a card's details slide is shown: draw the map, then let app.js add the
+  // forecast and the hosts' EventCast (both fetched, so neither is paid for unseen).
+  function loadDetails(card) {
+    if (!card || card.dataset.det) return;
+    card.dataset.det = '1';
+    const map = card.querySelector('.cc-map');
+    if (map) map.querySelector('.cc-map-tiles').innerHTML = mapTilesHTML(+map.dataset.lat, +map.dataset.lon);
+    if (H.onDetails) H.onDetails(card.querySelector('.cc-info'), card.dataset.id);
+  }
+  function stopAudio() {
+    if (!feed) return;
+    feed.querySelectorAll('.evd-ec').forEach(function (b) { if (b._stop) { try { b._stop(); } catch (e) {} } });
   }
 
   /* ---------- markup ---------- */
@@ -114,6 +152,11 @@
             (v.startMs ? '<div class="cc-cd"><span>Starts in</span><b class="ev-cd" data-start="' + v.startMs + '">' + esc(v.cdText) + '</b></div>' : '') +
             '<p class="cc-row"><b>' + esc(v.longDate) + '</b><span>' + esc(v.time) + '</span></p>' +
             (v.place ? '<p class="cc-row"><b>' + esc(v.place) + '</b>' + (v.address ? '<span>' + esc(v.address) + '</span>' : '') + '</p>' : '') +
+            // Forecast for the start time — filled in by app.js, hidden until one arrives.
+            (v.lat != null ? '<p class="evd-wx cc-wx" data-when="' + v.whenMs + '" data-lat="' + v.lat + '" data-lon="' + v.lon + '" hidden></p>' : '') +
+            mapHTML(v) +
+            // The hosts' EventCast player (native events with an approved clip only).
+            '<div class="evd-ec cc-ec" hidden></div>' +
             '<div class="cc-ctas">' + tix +
               '<button type="button" class="cc-more" data-more="' + esc(v.id) + '">All details</button></div>' +
           '</div>' +
@@ -134,6 +177,7 @@
     list.forEach(function (ev, i) { h += cardHTML(ev, i, n); });
     // emptyHTML is built by app.js from escaped values (the searched city, the nearest place).
     if (!n) h = '<div class="cc-empty">' + (emptyHTML || '<strong>Nothing on here right now.</strong>') + '</div>';
+    stopAudio();                          // an EventCast playing on the old cards must not play on
     feed.innerHTML = h;
     feed.querySelectorAll('.cc-media').forEach(function (m) { m.addEventListener('scroll', onMediaScroll, { passive: true }); });
     if (H.ensureImages) H.ensureImages(list, fillImages);
@@ -157,6 +201,7 @@
   function onMediaScroll(e) {
     const m = e.currentTarget, w = m.clientWidth || 1;
     const idx = Math.round(m.scrollLeft / w);
+    if (idx === 1) loadDetails(m.closest(".cc"));
     const card = m.closest('.cc'); if (!card) return;
     card.querySelectorAll('.cc-dot').forEach(function (d) {
       const on = +d.dataset.slide === idx;
@@ -171,6 +216,7 @@
   }
   function showSlide(card, idx) {
     const m = card.querySelector('.cc-media'); if (!m) return;
+    if (idx === 1) loadDetails(card);
     m.scrollTo({ left: idx * m.clientWidth, behavior: reduced() ? 'auto' : 'smooth' });
   }
   function currentCard() {
@@ -230,7 +276,6 @@
     if (wasOpen) return;                  // already showing: the list just refreshed in place
     root.classList.add('open');
     document.body.classList.add('cards-open');
-    liftGlobe(o.origin);
     state = 'peek'; root.classList.add('is-peek'); root.classList.remove('is-full');
     grab.setAttribute('aria-label', 'Open the card');
     if (o.origin && !reduced() && ghost.animate) {
@@ -248,7 +293,7 @@
     state = 'closed';
     root.classList.remove('is-peek', 'is-full');
     setY(vh(), true);
-    dropGlobe();
+    stopAudio();
     document.body.classList.remove('cards-open');
     closeTimer = setTimeout(function () {
       root.classList.remove('open'); feed.innerHTML = ''; list = []; key = null;

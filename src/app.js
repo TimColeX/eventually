@@ -1564,7 +1564,7 @@
     }, function () { /* no index → no button; nothing to tell anyone */ });
   }
 
-  function mountEventcast(ev, scroll) {
+  function mountEventcast(ev, scroll, isCurrent) {
     const box = scroll && scroll.querySelector('.evd-ec');
     if (!box || !ev || !ev.is_native) return;
     const cfg = window.EVENTUALLY_CONFIG || {};
@@ -1579,7 +1579,8 @@
       .then(function (rows) {
         // Someone can open and close three cards while this is in flight. Without this
         // the promo for the FIRST one mounts inside whichever drawer is open now.
-        if (activeEventId !== want) return;
+        // The swipe-up cards pass their own test (src/cards.js); the panel uses activeEventId.
+        if (isCurrent ? !isCurrent() : activeEventId !== want) return;
         const segs = (rows && rows[0] && rows[0].segments) || [];
         if (!segs.length || !segs[0].url) return;      // nothing approved → no player
         paint(segs);
@@ -2134,7 +2135,9 @@
       time: ev.timeTbc ? 'Time TBC' : inZone(ev.date, { hour: 'numeric', minute: '2-digit' }),
       city: ev.city || '', place: ev.venue || '', address: ev.address || '',
       live: type === 'live', startMs: startMs, cdText: startMs ? '⏳ ' + fmtCountdown(startMs - Date.now()) : '',
-      desc: ev.description || '', ticket: ticket
+      desc: ev.description || '', ticket: ticket,
+      lat: (ev.lat != null && isFinite(ev.lat)) ? +ev.lat : null, lon: (ev.lon != null && isFinite(ev.lon)) ? +ev.lon : null,
+      whenMs: ev.date.getTime()
     };
   }
   // The same four buttons as the event panel, with the same spans eventAction() updates.
@@ -2160,8 +2163,10 @@
     CARDS.open({ key: 'ev:' + id, events: [ev] });
   }
   // The circled house: sinks the card; with no card up, it is the old "back to my area".
+  /* One tap does both (owner, 2026-12-21): the card sinks AND, when you are looking at
+     somewhere other than your home city, the globe spins back to it as it always has. */
   function cardsHome() {
-    if (CARDS.isOpen()) { CARDS.close(); return; }
+    if (CARDS.isOpen()) CARDS.close();
     if (isExploringNow()) backToMyArea();
   }
   function initCards() {
@@ -2176,6 +2181,12 @@
       onTicket: function (id) { const ev = D.getById(id); if (ev) { ev.clicks++; updateStats(); } },
       onNear: function (id) { openPlace(id); },
       onClosed: function () { activeClusterId = null; },
+      // The details slide was opened: its forecast and (native events) the hosts' EventCast.
+      onDetails: function (slide, id) {
+        const ev = D.getById(id); if (!ev || !slide) return;
+        paintEventWeather(slide);
+        mountEventcast(ev, slide, function () { return slide.isConnected && CARDS.isOpen(); });
+      },
       topInset: function () { const t = document.querySelector('.topbar'); return t ? t.getBoundingClientRect().bottom : 70; },
       // Share appears only on native events once their page is known to exist (as in the panel).
       afterRender: function (feed) {
