@@ -53,17 +53,19 @@
     const top = topPx();
     sheet.style.top = top + 'px';
     sheet.style.height = (vh() - top) + 'px';
-    // The visible card area: the sheet minus the grab strip and the play bar that floats over it.
-    const feedH = Math.max(320, vh() - top - 22 - 92);
+    // The visible card area: the sheet minus the grab strip and the play bar that floats over
+    // it. Read from the feed itself (it stops above the play bar, home-bar inset included).
+    const fh = feed && feed.clientHeight;
+    const feedH = Math.max(320, fh > 100 ? fh : vh() - top - 22 - 92);
     root.style.setProperty('--feed-h', feedH + 'px');
   }
 
   /* The globe STAYS PUT behind the card (owner, 2026-12-21). It used to slide up so the
      tapped spike stayed in view; on a phone that read as the whole screen lurching. */
 
-  /* ---------- the little map on the details slide ----------
+  /* ---------- the map page ----------
      OpenStreetMap tiles, drawn as a few <img>s centred on the venue — no map library,
-     no key. Loaded only when someone actually opens the details slide.
+     no key. Loaded only when someone actually swipes past the picture.
      ⚠️ OSM's tile servers are for light use; before this design goes to everyone,
      move to a tile provider with an account (MapTiler / Stadia) — one URL below. */
   const MAP_Z = 15, TILE = 256;
@@ -72,9 +74,9 @@
     const n = Math.pow(2, MAP_Z), r = lat * Math.PI / 180;
     const px = (lon + 180) / 360 * n * TILE;
     const py = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n * TILE;
-    // Enough tiles to cover a 480 × 150 box around the point, whatever the card's width.
+    // Enough tiles to cover the whole page (the card is at most 480px wide and square).
     const x0 = Math.floor((px - 240) / TILE), x1 = Math.floor((px + 240) / TILE);
-    const y0 = Math.floor((py - 75) / TILE), y1 = Math.floor((py + 75) / TILE);
+    const y0 = Math.floor((py - 240) / TILE), y1 = Math.floor((py + 240) / TILE);
     let h = '';
     for (let x = x0; x <= x1; x++) {
       for (let y = y0; y <= y1; y++) {
@@ -86,28 +88,91 @@
     }
     return h;
   }
-  function mapHTML(v) {
-    if (v.lat == null || v.lon == null || (!v.lat && !v.lon)) return '';
+  function hasPlace(v) { return v.lat != null && v.lon != null && !(!v.lat && !v.lon); }
+  function mapPageHTML(v) {
+    if (!hasPlace(v)) return '';
     const q = encodeURIComponent(v.lat + ',' + v.lon);
-    return '<div class="cc-map" data-lat="' + v.lat + '" data-lon="' + v.lon + '">' +
-      '<span class="cc-map-tiles" aria-hidden="true"></span>' +
-      '<i class="cc-pin" aria-hidden="true"></i>' +
+    const title = v.place || v.city, sub = v.address || (v.place ? v.city : '');
+    return '<div class="cc-slide cc-mapp" data-page="map">' +
+      '<div class="cc-map" data-lat="' + v.lat + '" data-lon="' + v.lon + '">' +
+        '<span class="cc-map-tiles" aria-hidden="true"></span><i class="cc-pin" aria-hidden="true"></i></div>' +
       '<a class="cc-dir" href="https://www.google.com/maps/search/?api=1&amp;query=' + q + '" target="_blank" rel="noopener">Directions ↗</a>' +
       '<a class="cc-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>' +
+      (title ? '<div class="cc-mapcap"><b>' + esc(title) + '</b>' + (sub ? '<span>' + esc(sub) + '</span>' : '') + '</div>' : '') +
     '</div>';
   }
-  // First time a card's details slide is shown: draw the map, then let app.js add the
-  // forecast and the hosts' EventCast (both fetched, so neither is paid for unseen).
+
+  /* ---------- the pages of a card (owner, 2026-12-21) ----------
+     Everything about an event lives INSIDE its card, as pages you swipe sideways:
+     Picture → Details → (Register) → Map → (Listen). No page scrolls up/down on its own,
+     so up/down always means the next or previous event. The old "All details" panel
+     that opened beside the card is gone from this design. */
+  const PAGE_NAME = { picture: 'Picture', about: 'Details', register: 'Register', map: 'Map', listen: 'Listen' };
+  function pagesOf(card) {
+    const m = card && card.querySelector('.cc-media');
+    return m ? Array.prototype.filter.call(m.children, function (s) { return !s.hidden; }) : [];
+  }
+  function pageIdx(card) {
+    const m = card.querySelector('.cc-media');
+    return m ? Math.round(m.scrollLeft / (m.clientWidth || 1)) : 0;
+  }
+  // Dots = one per page that exists; the centre button names the NEXT page ("Map ›"),
+  // and on the last page takes you back to the picture.
+  function syncPages(card, idx) {
+    const pages = pagesOf(card); if (!pages.length) return;
+    if (idx == null) idx = pageIdx(card);
+    idx = Math.max(0, Math.min(pages.length - 1, idx));
+    const dots = card.querySelector('.cc-dots');
+    if (dots) {
+      if (dots.children.length !== pages.length) {
+        dots.innerHTML = pages.map(function (p, i) {
+          return '<button type="button" class="cc-dot" data-slide="' + i + '" aria-label="' + PAGE_NAME[p.dataset.page] + '"></button>';
+        }).join('');
+      }
+      Array.prototype.forEach.call(dots.children, function (d, i) {
+        const on = i === idx;
+        d.classList.toggle('on', on); d.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+    const sw = card.querySelector('.cc-swipe');
+    if (sw) {
+      const last = idx >= pages.length - 1, target = last ? 0 : idx + 1;
+      const label = last ? '<span aria-hidden="true">‹</span> Picture'
+        : PAGE_NAME[pages[target].dataset.page] + ' <span aria-hidden="true">›</span>';
+      if (sw.dataset.slide !== String(target) || sw.innerHTML !== label) { sw.dataset.slide = target; sw.innerHTML = label; }
+    }
+  }
+  // First time someone leaves the picture: draw the map, then let app.js add the forecast
+  // and the registration box (each fetched, so none is paid for unseen).
   function loadDetails(card) {
     if (!card || card.dataset.det) return;
     card.dataset.det = '1';
     const map = card.querySelector('.cc-map');
     if (map) map.querySelector('.cc-map-tiles').innerHTML = mapTilesHTML(+map.dataset.lat, +map.dataset.lon);
-    if (H.onDetails) H.onDetails(card.querySelector('.cc-info'), card.dataset.id);
+    if (H.onDetails) H.onDetails(card, card.dataset.id);
+  }
+  // Events published on Eventually: is there an approved EventCast? Looked up as the card
+  // is drawn (only native events, a handful), so the Listen dot is there from the start.
+  function loadListen(card) {
+    const slide = card.querySelector('.cc-listen'), box = slide && slide.querySelector('.evd-ec');
+    if (!box || !H.onListen) return;
+    const mo = new MutationObserver(function () {
+      if (box.hidden) return;
+      slide.hidden = false; syncPages(card); mo.disconnect();
+    });
+    mo.observe(box, { attributes: true, attributeFilter: ['hidden'] });
+    H.onListen(slide, card.dataset.id);
+  }
+  // Organiser's live updates (native events that are on now): a chip on the picture.
+  function loadLive(card) {
+    const box = card.querySelector('.cc-updbox'), chip = card.querySelector('.cc-updchip');
+    if (!box || !chip || !H.onLive) return;
+    Promise.resolve(H.onLive(box, card.dataset.id)).then(function (open) { chip.hidden = !open; }, function () {});
   }
   function stopAudio() {
     if (!feed) return;
     feed.querySelectorAll('.evd-ec').forEach(function (b) { if (b._stop) { try { b._stop(); } catch (e) {} } });
+    if (H && H.beforeClear) H.beforeClear(feed);
   }
 
   /* ---------- markup ---------- */
@@ -127,47 +192,69 @@
       ? '<img src="' + esc(v.image) + '" alt="" loading="lazy" decoding="async" draggable="false">'
       : posterHTML(v);
   }
+  // THE BOOKING STRIP (owner, 2026-12-21): across the foot of every page, so the one
+  // action that matters is never a swipe away.
+  function buyHTML(v) {
+    const t = v.ticket; if (!t) return '';
+    const label = esc(String(t.label).replace(/\s*↗\s*$/, ''));
+    if (!t.href) {
+      return '<button type="button" class="cc-buy" data-goto="register"><b>' + label + '</b><span>Free <span aria-hidden="true">›</span></span></button>';
+    }
+    return '<a class="cc-buy" data-tix="' + esc(v.id) + '" href="' + esc(t.href) + '" target="_blank" rel="noopener nofollow">' +
+      '<b>' + label + '</b><span>' + (v.dest ? esc(v.dest) + ' ' : '') + '<span aria-hidden="true">↗</span></span></a>';
+  }
+  function aboutHTML(v) {
+    const badges =
+      (v.featured ? '<span class="cc-badge is-feat">★ Featured</span>' : '') +
+      (v.status ? '<span class="cc-badge ' + (v.status === 'Past' ? 'is-past' : 'is-live') + '">' + (v.status === 'Past' ? '' : '● ') + esc(v.status) + '</span>' : '') +
+      '<span class="cc-cat"><i style="background:' + esc(v.color) + '"></i>' + esc(v.category) + '</span>';
+    const where = v.place || v.city, whereSub = v.address || (v.place ? v.city : '');
+    const fine = v.native
+      ? 'Details from the organiser'
+      : [v.dest ? 'Booking on ' + esc(v.dest) : '', v.sources ? 'Found on ' + v.sources + ' sources' : ''].filter(Boolean).join(' · ') || 'Details from the organiser or seller';
+    return '<div class="cc-slide cc-info" data-page="about">' +
+      '<div class="cc-badges">' + badges + '</div>' +
+      '<h3 class="cc-title">' + esc(v.name) + '</h3>' +
+      '<p class="cc-row"><b>' + esc(v.longDate) + '</b><span>' + esc(v.time) + (v.end ? '–' + esc(v.end) : '') +
+        (v.tz ? ' <em class="cc-tz">' + esc(v.tz) + '</em>' : '') + '</span></p>' +
+      (where ? '<p class="cc-row"><b>' + esc(where) + '</b>' + (whereSub ? '<span>' + esc(whereSub) + '</span>' : '') + '</p>' : '') +
+      (v.startMs ? '<div class="cc-cd"><span>Starts in</span><b class="ev-cd" data-start="' + v.startMs + '">' + esc(v.cdText) + '</b></div>' : '') +
+      // Forecast for the start time — filled in by app.js, hidden until one arrives.
+      (hasPlace(v) ? '<p class="evd-wx cc-wx" data-when="' + v.whenMs + '" data-lat="' + v.lat + '" data-lon="' + v.lon + '" hidden></p>' : '') +
+      (v.native && v.live ? '<div class="live-updates cc-updbox" hidden></div>' : '') +
+      '<p class="cc-fine">' + fine + ' · <a href="terms.html#event-disclaimer" target="_blank" rel="noopener">Event disclaimer</a></p>' +
+    '</div>';
+  }
   function cardHTML(ev, i, n) {
     const v = H.view(ev);
     const when = (v.live ? '<span class="cc-live">● Live</span> ' : '') + esc(v.shortDate) + ' · ' + esc(v.time);
-    const tix = v.ticket
-      ? (v.ticket.href
-          ? '<a class="cc-tix" data-tix="' + esc(v.id) + '" href="' + esc(v.ticket.href) + '" target="_blank" rel="noopener nofollow">' + esc(v.ticket.label) + '</a>'
-          : '<button type="button" class="cc-tix" data-more="' + esc(v.id) + '">' + esc(v.ticket.label) + '</button>')
-      : '';
+    const buy = buyHTML(v);
     return '' +
-      '<article class="cc" data-id="' + esc(v.id) + '" aria-label="' + esc(v.name) + '">' +
+      '<article class="cc" data-id="' + esc(v.id) + '"' + (v.native ? ' data-native="1"' : '') + ' aria-label="' + esc(v.name) + '">' +
         '<header class="cc-hd">' +
           '<span class="cc-av" aria-hidden="true" style="background:' + esc(v.color) + '">' + esc((v.category || '•').charAt(0)) + '</span>' +
           '<span class="cc-hd-txt"><b class="cc-name">' + esc(v.name) + '</b>' +
             '<span class="cc-sub">' + when + (v.city ? ' · ' + esc(v.city) : '') + '</span></span>' +
         '</header>' +
-        // The dots sit ON the picture (as Instagram's do), so the button row rides up under it.
-        '<div class="cc-mwrap">' +
+        '<div class="cc-mwrap' + (buy ? ' has-buy' : '') + '">' +
         '<div class="cc-media">' +
-          '<div class="cc-slide cc-pic" data-pic="' + esc(v.id) + '">' + picHTML(v) + '</div>' +
-          '<div class="cc-slide cc-info">' +
-            '<span class="cc-cat"><i style="background:' + esc(v.color) + '"></i>' + esc(v.category) + '</span>' +
+          '<div class="cc-slide cc-pic" data-page="picture" data-pic="' + esc(v.id) + '">' + picHTML(v) + '</div>' +
+          aboutHTML(v) +
+          (v.reg ? '<div class="cc-slide cc-regp" data-page="register"><span class="cc-cat">Register</span>' +
             '<h3 class="cc-title">' + esc(v.name) + '</h3>' +
-            (v.startMs ? '<div class="cc-cd"><span>Starts in</span><b class="ev-cd" data-start="' + v.startMs + '">' + esc(v.cdText) + '</b></div>' : '') +
-            '<p class="cc-row"><b>' + esc(v.longDate) + '</b><span>' + esc(v.time) + '</span></p>' +
-            (v.place ? '<p class="cc-row"><b>' + esc(v.place) + '</b>' + (v.address ? '<span>' + esc(v.address) + '</span>' : '') + '</p>' : '') +
-            // Forecast for the start time — filled in by app.js, hidden until one arrives.
-            (v.lat != null ? '<p class="evd-wx cc-wx" data-when="' + v.whenMs + '" data-lat="' + v.lat + '" data-lon="' + v.lon + '" hidden></p>' : '') +
-            mapHTML(v) +
-            // The hosts' EventCast player (native events with an approved clip only).
-            '<div class="evd-ec cc-ec" hidden></div>' +
-            '<div class="cc-ctas">' + tix +
-              '<button type="button" class="cc-more" data-more="' + esc(v.id) + '">All details</button></div>' +
-          '</div>' +
+            '<div class="reg-box" data-reg="' + esc(v.id) + '"><div class="reg-loading">Checking places…</div></div></div>' : '') +
+          mapPageHTML(v) +
+          // The hosts' EventCast — a page of its own, shown only once a clip is found.
+          (v.native ? '<div class="cc-slide cc-listen" data-page="listen" hidden><span class="cc-cat">EventCast</span>' +
+            '<div class="evd-ec cc-ec" hidden></div></div>' : '') +
         '</div>' +
-        '<div class="cc-dots" role="group" aria-label="Picture or details">' +
-          '<button type="button" class="cc-dot on" data-slide="0" aria-label="Picture" aria-pressed="true"></button>' +
-          '<button type="button" class="cc-dot" data-slide="1" aria-label="Details" aria-pressed="false"></button>' +
+        (v.native && v.live ? '<button type="button" class="cc-updchip" data-goto="about" hidden>● Live updates</button>' : '') +
+        // The dots sit ON the page (as Instagram's do), just above the booking strip.
+        '<div class="cc-dots" role="group" aria-label="Pages"></div>' +
+        buy +
         '</div>' +
-        '</div>' +
-        // ONE LINE (owner, 2026-12-21): Like · Going · Save on the left, Details in the exact
-        // centre, Share + the 1 / N counter on the right — two halves of equal weight.
+        // ONE LINE (owner, 2026-12-21): Like · Going · Save on the left, the page button in
+        // the exact centre, Share + the 1 / N counter on the right.
         '<div class="cc-bar">' +
           '<div class="cc-acts">' + H.actionsHTML(ev) + '</div>' +
           '<button type="button" class="cc-swipe" data-slide="1">Details <span aria-hidden="true">›</span></button>' +
@@ -175,7 +262,10 @@
           '<button type="button" class="cc-next" aria-label="' + (i + 1 < n ? 'Next event, ' + (i + 2) + ' of ' + n : 'Last event here') + '"' + (i + 1 < n ? '' : ' disabled') + '>' +
             (i + 1) + ' / ' + n + (i + 1 < n ? ' <span aria-hidden="true">›</span>' : '') + '</button></div>' +
         '</div>' +
-        (v.desc ? '<p class="cc-cap"><b>' + esc(v.name) + '</b> ' + esc(v.desc) + '</p>' : '') +
+        // The description, folded to three lines; "more" opens it right here.
+        (v.desc ? '<p class="cc-cap"><b>' + esc(v.name) + '</b> <span class="cc-captxt">' + esc(v.desc) + '</span></p>' +
+          '<button type="button" class="cc-capmore" data-capmore hidden>more</button>' : '') +
+        '<i class="cc-tail" aria-hidden="true"></i>' +
       '</article>';
   }
 
@@ -187,7 +277,11 @@
     if (!n) h = '<div class="cc-empty">' + (emptyHTML || '<strong>Nothing on here right now.</strong>') + '</div>';
     stopAudio();                          // an EventCast playing on the old cards must not play on
     feed.innerHTML = h;
-    feed.querySelectorAll('.cc-media').forEach(function (m) { m.addEventListener('scroll', onMediaScroll, { passive: true }); });
+    feed.querySelectorAll('.cc').forEach(function (card) {
+      card.querySelector('.cc-media').addEventListener('scroll', onMediaScroll, { passive: true });
+      syncPages(card, 0);
+      if (card.dataset.native) { loadListen(card); loadLive(card); }
+    });
     if (H.ensureImages) H.ensureImages(list, fillImages);
     if (H.afterRender) H.afterRender(feed);
     feed.scrollTop = 0;
@@ -195,6 +289,35 @@
       const el = feed.querySelector('.cc[data-id="' + cssEsc(focusId) + '"]');
       if (el) feed.scrollTop = el.offsetTop;
     }
+    requestAnimationFrame(markLongCaptions);
+  }
+  // "more" only where there IS more — a button that reveals nothing is worse than none.
+  /* A card TALLER than the feed (a short phone, or an opened description) gets a second
+     snap point at its foot. Without it, snapping held the card at its top and its last
+     lines could never be scrolled into view. */
+  function markTall() {
+    if (!feed) return;
+    const fh = feed.clientHeight;
+    feed.querySelectorAll('.cc').forEach(function (c) { c.classList.toggle('is-tall', c.offsetHeight > fh + 2); });
+  }
+  function markLongCaptions() {
+    if (!feed) return;
+    requestAnimationFrame(markTall);
+    feed.querySelectorAll('.cc-cap:not(.open)').forEach(function (cap) {
+      const btn = cap.nextElementSibling;
+      if (btn && btn.hasAttribute('data-capmore')) btn.hidden = cap.scrollHeight <= cap.clientHeight + 1;
+    });
+  }
+  function openCaption(card) {
+    const cap = card.querySelector('.cc-cap'), btn = card.querySelector('[data-capmore]');
+    if (!cap || cap.classList.contains('open')) return;
+    if (btn && btn.hidden) return;                  // nothing folded away
+    cap.classList.add('open'); if (btn) btn.hidden = true;
+    requestAnimationFrame(markTall);
+    // A native event's text may have been cut for the globe; fetch the rest once.
+    if (H.fullText) H.fullText(card.dataset.id, function (full) {
+      const t = cap.querySelector('.cc-captxt'); if (t && full) { t.textContent = full; requestAnimationFrame(markTall); }
+    });
   }
   function cssEsc(s) { return (window.CSS && CSS.escape) ? CSS.escape(s) : String(s).replace(/"/g, '\\"'); }
   // Pictures arrive after the cards (one request for the lot) — swap the poster for them.
@@ -207,25 +330,21 @@
     });
   }
   function onMediaScroll(e) {
-    const m = e.currentTarget, w = m.clientWidth || 1;
-    const idx = Math.round(m.scrollLeft / w);
-    if (idx === 1) loadDetails(m.closest(".cc"));
-    const card = m.closest('.cc'); if (!card) return;
-    card.querySelectorAll('.cc-dot').forEach(function (d) {
-      const on = +d.dataset.slide === idx;
-      d.classList.toggle('on', on); d.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
-    // The button always offers the OTHER slide.
-    const sw = card.querySelector('.cc-swipe');
-    if (sw && +sw.dataset.slide === idx) {
-      sw.dataset.slide = idx ? '0' : '1';
-      sw.innerHTML = idx ? '<span aria-hidden="true">‹</span> Picture' : 'Details <span aria-hidden="true">›</span>';
-    }
+    const card = e.currentTarget.closest('.cc'); if (!card) return;
+    const idx = pageIdx(card);
+    if (idx > 0) loadDetails(card);
+    syncPages(card, idx);
   }
   function showSlide(card, idx) {
     const m = card.querySelector('.cc-media'); if (!m) return;
-    if (idx === 1) loadDetails(card);
+    const last = pagesOf(card).length - 1;
+    idx = Math.max(0, Math.min(last, idx));
+    if (idx > 0) loadDetails(card);
     m.scrollTo({ left: idx * m.clientWidth, behavior: reduced() ? 'auto' : 'smooth' });
+  }
+  function goPage(card, name) {
+    const i = pagesOf(card).map(function (p) { return p.dataset.page; }).indexOf(name);
+    if (i >= 0) showSlide(card, i);
   }
   function currentCard() {
     const cards = feed.querySelectorAll('.cc'); let best = null, bd = Infinity;
@@ -284,6 +403,7 @@
     if (wasOpen) return;                  // already showing: the list just refreshed in place
     root.classList.add('open');
     document.body.classList.add('cards-open');
+    layout();                             // now it is laid out, measure the real feed height
     state = 'peek'; root.classList.add('is-peek'); root.classList.remove('is-full');
     grab.setAttribute('aria-label', 'Open the card');
     if (o.origin && !reduced() && ghost.animate) {
@@ -354,7 +474,8 @@
     const card = t.closest('.cc');
     const next = t.closest('.cc-next'); if (next) { nextCard(card); return; }
     const sl = t.closest('[data-slide]'); if (sl && card) { showSlide(card, +sl.dataset.slide); return; }
-    const more = t.closest('[data-more]'); if (more) { H.openDetails(more.getAttribute('data-more')); return; }
+    const gp = t.closest('[data-goto]'); if (gp && card) { if (state === 'peek') go('full'); goPage(card, gp.getAttribute('data-goto')); return; }
+    if (card && (t.closest('[data-capmore]') || t.closest('.cc-cap'))) { openCaption(card); return; }
     const tix = t.closest('[data-tix]'); if (tix) { if (H.onTicket) H.onTicket(tix.getAttribute('data-tix')); return; }
     const act = t.closest('[data-act]'); if (act && card) { H.onAction(act, card.dataset.id); return; }
     // In the peek, a tap on the picture opens the whole card.
@@ -389,9 +510,15 @@
     // A mouse wheel or trackpad in the peek opens the card, as a swipe up would.
     sheet.addEventListener('wheel', function (e) { if (state === 'peek' && e.deltaY > 12) go('full'); }, { passive: true });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && state !== 'closed' && !document.querySelector('.evdetail.open, .modal.open, .auth.open')) close();
+      if (state === 'closed' || document.querySelector('.evdetail.open, .modal.open, .auth.open')) return;
+      if (e.key === 'Escape') { close(); return; }
+      // ← → turn the pages of the card in view (desktop), unless someone is typing.
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '')) {
+        const c = currentCard(); if (!c) return;
+        e.preventDefault(); showSlide(c, pageIdx(c) + (e.key === 'ArrowRight' ? 1 : -1));
+      }
     });
-    window.addEventListener('resize', function () { if (state === 'closed') { setY(vh(), false); return; } layout(); setY(yFor(state), false); });
+    window.addEventListener('resize', function () { if (state === 'closed') { setY(vh(), false); return; } layout(); setY(yFor(state), false); markTall(); });
   }
 
   window.EventuallyCards = {

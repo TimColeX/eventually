@@ -2139,7 +2139,15 @@
       live: type === 'live', startMs: startMs, cdText: startMs ? '⏳ ' + fmtCountdown(startMs - Date.now()) : '',
       desc: ev.description || '', ticket: ticket,
       lat: (ev.lat != null && isFinite(ev.lat)) ? +ev.lat : null, lon: (ev.lon != null && isFinite(ev.lon)) ? +ev.lon : null,
-      whenMs: ev.date.getTime()
+      whenMs: ev.date.getTime(),
+      // For the Details page — the same facts the event panel shows.
+      end: (ev.endsAt && !ev.timeTbc) ? inZone(new Date(ev.endsAt), { hour: 'numeric', minute: '2-digit' }) : '',
+      tz: (TZ && zone && !ev.timeTbc && !TZ.sameAsLocal(ev.date, zone)) ? (TZ.abbr(ev.date, zone) || TZ.label(zone)) : '',
+      featured: !!ev.sponsored,
+      status: type === 'live' ? ((D.isRun && D.isRun(ev)) ? 'On now' : 'Live today') : (type === 'past' ? 'Past' : ''),
+      sources: ev.sourceCount > 1 ? ev.sourceCount : 0,
+      dest: ev.is_native ? '' : (siteOf(ev.ticketUrl) || ev.sourceLabel || ''),
+      native: !!ev.is_native, reg: !!(ev.is_native && ev.collectRegistrations)
     };
   }
   // The same four buttons as the event panel, with the same spans eventAction() updates.
@@ -2230,10 +2238,33 @@
       onNear: function (id) { openPlace(id); },
       onClosed: function () { activeClusterId = null; globe.holdSpin = false; },
       // The details slide was opened: its forecast and (native events) the hosts' EventCast.
-      onDetails: function (slide, id) {
+      // First swipe past the picture: the forecast, and the registration box if it takes sign-ups.
+      onDetails: function (card, id) {
+        if (!D.getById(id) || !card) return;
+        paintEventWeather(card.querySelector('.cc-info'));
+        mountRegistration(card.querySelector('.reg-box'));
+      },
+      // The Listen page appears only if this finds an approved clip (native events only).
+      onListen: function (slide, id) {
         const ev = D.getById(id); if (!ev || !slide) return;
-        paintEventWeather(slide);
         mountEventcast(ev, slide, function () { return slide.isConnected && CARDS.isOpen(); });
+      },
+      // Organiser's live updates; resolves true when the feed is open (shows the chip).
+      onLive: function (box, id) {
+        return window.EventuallyUpdates ? window.EventuallyUpdates.mount(box, id) : Promise.resolve(false);
+      },
+      // Old cards are about to go: close their live-update sockets.
+      beforeClear: function (feed) {
+        if (!window.EventuallyUpdates) return;
+        feed.querySelectorAll('.cc-updbox').forEach(function (b) { window.EventuallyUpdates.unmount(b); });
+      },
+      // 'more' on a caption: a native event's text may have been cut for the globe payload.
+      fullText: function (id, done) {
+        const ev = D.getById(id), API = window.EventuallyAPI;
+        if (!ev || !ev.is_native || !ev.descTruncated || !API || !API.fetchDescription) return;
+        API.fetchDescription(id).then(function (full) {
+          if (!full) return; ev.description = full; ev.descTruncated = false; done(full);
+        }, function () {});
       },
       topInset: function () { const t = document.querySelector('.topbar'); return t ? t.getBoundingClientRect().bottom : 70; },
       // Share appears only on native events once their page is known to exist (as in the panel).
