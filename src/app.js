@@ -1122,6 +1122,7 @@
   function syncPlaceShade() { place.classList.toggle('is-scrolled', placeList.scrollTop > 2); }
   placeList.addEventListener('scroll', syncPlaceShade, { passive: true });
   function openPlace(clusterId, focusId, opts) {
+    const full = !!(opts && opts.full);
     const c = clusterById(clusterId);
     if (!c) return;
     setActiveBriefingLocation({ city: c.city, lat: c.lat, lon: c.lon }, opts);   // tapping a cluster focuses the Host
@@ -1130,7 +1131,7 @@
     const all = visibleEvents(c), n = all.length;
     if (CARDS) {                               // new design: the swipe-up card instead of the side list
       const origin = cardsTapPoint; cardsTapPoint = null; focusEventId = null;
-      CARDS.open({ key: cardsKey(c), events: sortEvents(all, 'soon'), focusId: focusId || null, origin: origin });
+      CARDS.open({ key: cardsKey(c), events: sortEvents(all, 'soon'), focusId: focusId || null, origin: origin, full: full });
       cardsTurnTo(c.lat, c.lon);
       all.forEach(function (e) { e.clicks++; });
       return;
@@ -2338,12 +2339,13 @@
     else window.prompt('Copy this:', both);
   }
   // Opened from a search for ONE event: show it first, with the rest of its city behind it.
-  function cardsOpenEvent(id) {
+  function cardsOpenEvent(id, opts) {
     const ev = D.getById(id); if (!ev) return;
+    const full = !!(opts && opts.full);
     const near = clusterForSearch({ city: ev.city, lat: ev.lat, lon: ev.lon });
-    if (near && near.cluster && near.km <= NEAR_OPEN_KM) { openPlace(near.cluster.id, id); return; }
+    if (near && near.cluster && near.km <= NEAR_OPEN_KM) { openPlace(near.cluster.id, id, full ? { full: true } : undefined); return; }
     setActiveBriefingLocation({ city: ev.city || null, lat: ev.lat, lon: ev.lon });
-    CARDS.open({ key: 'ev:' + id, events: [ev] });
+    CARDS.open({ key: 'ev:' + id, events: [ev], focusId: id, full: full });
     cardsTurnTo(ev.lat, ev.lon);
   }
   /* The globe stays centred; it TURNS so the city lands above the half-way card, and
@@ -2511,7 +2513,7 @@
     track('city_search', city);
     if (Number.isFinite(lat) && Number.isFinite(lon)) {
       // &event= (a shared card) opens that event itself once its area has loaded.
-      goToSearchResult({ lat: lat, lon: lon, city: city, explore: true, eventId: (q.get('event') || '').trim() || undefined });
+      goToSearchResult({ lat: lat, lon: lon, city: city, explore: true, eventId: (q.get('event') || '').trim() || undefined, shared: !!q.get('event') });
       return;
     }
     // No coordinates (a hand-typed or older link) — fall back to the geocoder.
@@ -2550,7 +2552,19 @@
       globe.flyTo(o.lat, o.lon);
       globe.setHighlight(o.lat, o.lon, { color: '#ff3b30', id: o.eventId });
       setTimeout(function () {
-        if (o.eventId && D.getById(o.eventId)) { if (CARDS) cardsOpenEvent(o.eventId); else openEvent(o.eventId); return; }
+        if (o.eventId && D.getById(o.eventId)) { if (CARDS) cardsOpenEvent(o.eventId, { full: !!o.shared }); else openEvent(o.eventId); return; }
+        /* A shared event that isn't among those loaded (a big city's 400th listing, or
+           one beyond the globe's look-ahead): fetch it on its own and open it. If it has
+           been taken down, say so rather than silently showing the city instead. */
+        if (o.eventId && !o._fetched && window.EventuallyAPI && window.EventuallyAPI.fetchEventById) {
+          o._fetched = true;
+          window.EventuallyAPI.fetchEventById(o.eventId).then(function (ev) {
+            if (ev) { D.mergeEvents([ev]); globe.setClusters(D.getClusters()); refreshMarkers(); }
+            else window.EventuallyToast('That event isn’t listed any more — here’s what else is on in ' + (o.city || 'this area') + '.', 6000);
+            finish();
+          });
+          return;
+        }
         // By name when we have one — see clusterForSearch().
         const near = clusterForSearch(o);
         // Only treat a cluster as "the place you searched" when it's genuinely close.

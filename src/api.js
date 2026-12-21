@@ -305,6 +305,19 @@
       .catch(function () { return null; });
   }
 
+  /* ONE EVENT BY ITS ID, for a shared link whose event isn't among those loaded (owner,
+     2026-12-21: a shared link opened the city list instead of the event). The same
+     public read as everything else here — RLS returns only published events — shaped
+     by toEvent like any globe row. Resolves null if it's gone or anything fails. */
+  function fetchEventById(id) {
+    if (!REMOTE || !id) return Promise.resolve(null);
+    return fetch(BASE + '/rest/v1/events?select=event_id,title,description,category,start_time,end_time,city,country,lat,lon,display_source,is_native,sponsored,popularity,source_count,cheapest_source_id,ticket_url,collect_registrations,timezone,venue,address,time_tbc&event_id=eq.' + encodeURIComponent(id) + '&limit=1',
+      { headers: headers() })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (rows) { return rows && rows[0] ? toEvent(rows[0]) : null; })
+      .catch(function () { return null; });
+  }
+
   /* The booking URL for ONE opened event. Same shape and the same reason as
      fetchDescription above: the globe payload carries a flag, not 3,000 URLs.
      Read from `events.ticket_url` — the column /go itself resolves — rather than
@@ -452,6 +465,7 @@
     getConfig: getConfig,
     fetchImages: fetchImages,
     fetchFacts: fetchFacts,
+    fetchEventById: fetchEventById,
     fetchDescription: fetchDescription,
     fetchTicketUrl: fetchTicketUrl,
     getSponsors: getSponsors,

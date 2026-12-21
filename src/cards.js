@@ -450,8 +450,14 @@
     const keepId = wasOpen && o.key === key && !o.focusId ? ((currentCard() || {}).dataset || {}).id : null;
     key = o.key;
     list = (o.events || []).slice(0, CAP);
-    if (o.focusId && !list.some(function (e) { return e.id === o.focusId; })) {
-      const f = H.get(o.focusId); if (f) list.unshift(f);
+    /* THE EVENT ASKED FOR GOES FIRST (owner, 2026-12-21: a shared link landed on the city
+       list with its event "way down"). render() used to SCROLL to it, but on a fresh open
+       the feed is still display:none, so the scroll did nothing and the first event of
+       the city showed. Putting it first can't miss; the rest of the city follows it. */
+    if (o.focusId) {
+      const at = list.findIndex(function (e) { return e.id === o.focusId; });
+      if (at > 0) list.unshift(list.splice(at, 1)[0]);
+      else if (at < 0) { const f = H.get(o.focusId); if (f) list.unshift(f); }
     }
     layout();
     render(o.focusId || keepId, o.empty);
@@ -469,6 +475,8 @@
       void sheet.offsetHeight;            // commit the start position before sliding
       setY(peekY(), true);
     }
+    // A shared link opens its event all the way: that event is what the person came for.
+    if (o.full) setTimeout(function () { if (state === 'peek') go('full'); }, 420);
   }
 
   function close() {
