@@ -2499,7 +2499,8 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
 /* Warm sand, not white (owner, 2026-12-21): a white bar floating over the white card
    read as part of it. Sand is the brand's own neutral, so the bar now reads as a separate
    control on the card, on the cream globe and in the menu shade alike. */
-.ui-cards .ai-host { background: var(--sand); border-color: var(--line-2); box-shadow: 0 10px 30px rgba(33,26,21,.22); }
+.ui-cards .ai-host { background: var(--sand); border-color: var(--ink);   /* black outline so the bar stands out (owner, 2026-12-21) */
+  box-shadow: 0 10px 30px rgba(33,26,21,.22); }
 .ui-cards .ah-play { width: 48px; height: 48px; }
 .ui-cards .ah-wave { order: 1; }
 /* The circled house — always there in the new design. Clay when it has somewhere to
@@ -2575,6 +2576,14 @@ body.no-timeline.has-ad .legend { bottom: calc(138px + env(safe-area-inset-botto
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .cc-live { color: var(--clay); font-weight: 700; }
+/* Date line + countdown on one row: the date truncates, the countdown never does. */
+.cc-subrow { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.cc-subrow .cc-sub { flex: 1 1 auto; min-width: 0; }
+.cc-hcd { flex: none; margin-left: auto; font: 700 10.5px var(--mono); letter-spacing: .02em; color: var(--ink); }
+/* Phones: the date and the countdown, not a half-cut city (the city is on the Details page
+   and in the play bar). The card is 480px at most, so a desktop keeps the city. */
+@media (max-width: 480px) { .cc-subcity { display: none; } }
+@media (max-width: 360px) { .cc-wd { display: none; } }
 
 /* THE PAGES of a card (owner, 2026-12-21): Picture → Details → (Register) → Map → (Listen),
    swiped sideways. Every page is the same square, and none scrolls on its own. */

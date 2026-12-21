@@ -218,7 +218,6 @@
       '<p class="cc-row"><b>' + esc(v.longDate) + '</b><span>' + esc(v.time) + (v.end ? '–' + esc(v.end) : '') +
         (v.tz ? ' <em class="cc-tz">' + esc(v.tz) + '</em>' : '') + '</span></p>' +
       (where ? '<p class="cc-row"><b>' + esc(where) + '</b>' + (whereSub ? '<span>' + esc(whereSub) + '</span>' : '') + '</p>' : '') +
-      (v.startMs ? '<div class="cc-cd"><span>Starts in</span><b class="ev-cd" data-start="' + v.startMs + '">' + esc(v.cdText) + '</b></div>' : '') +
       // Forecast for the start time — filled in by app.js, hidden until one arrives.
       (hasPlace(v) ? '<p class="evd-wx cc-wx" data-when="' + v.whenMs + '" data-lat="' + v.lat + '" data-lon="' + v.lon + '" hidden></p>' : '') +
       (v.native && v.live ? '<div class="live-updates cc-updbox" hidden></div>' : '') +
@@ -227,14 +226,22 @@
   }
   function cardHTML(ev, i, n) {
     const v = H.view(ev);
-    const when = (v.live ? '<span class="cc-live">● Live</span> ' : '') + esc(v.shortDate) + ' · ' + esc(v.time);
+    // 'Sat, Feb 13' → the weekday in its own span, dropped on the narrowest phones so the
+    // date, time and countdown still fit on one line.
+    const sd = String(v.shortDate || ''), cut = sd.indexOf(', ');
+    const dateHTML = cut > 0 && cut < 5 ? '<span class="cc-wd">' + esc(sd.slice(0, cut + 2)) + '</span>' + esc(sd.slice(cut + 2)) : esc(sd);
+    const when = (v.live ? '<span class="cc-live">● Live</span> ' : '') + dateHTML + ' · ' + esc(v.time);
     const buy = buyHTML(v);
     return '' +
       '<article class="cc" data-id="' + esc(v.id) + '"' + (v.native ? ' data-native="1"' : '') + ' aria-label="' + esc(v.name) + '">' +
         '<header class="cc-hd">' +
           '<span class="cc-av" aria-hidden="true" style="background:' + esc(v.color) + '">' + esc((v.category || '•').charAt(0)) + '</span>' +
           '<span class="cc-hd-txt"><b class="cc-name">' + esc(v.name) + '</b>' +
-            '<span class="cc-sub">' + when + (v.city ? ' · ' + esc(v.city) : '') + '</span></span>' +
+            // The countdown sits at the right of the date line (owner, 2026-12-21), ticking
+            // via app.js's shared .ev-cd ticker. The city is dropped first on a narrow phone.
+            '<span class="cc-subrow"><span class="cc-sub">' + when + (v.city ? '<span class="cc-subcity"> · ' + esc(v.city) + '</span>' : '') + '</span>' +
+            (v.startMs ? '<b class="ev-cd cc-hcd" data-start="' + v.startMs + '">' + esc(v.cdText) + '</b>' : '') +
+            '</span></span>' +
         '</header>' +
         '<div class="cc-mwrap' + (buy ? ' has-buy' : '') + '">' +
         '<div class="cc-media">' +
