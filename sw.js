@@ -22,7 +22,7 @@
  * and index.html's build stamp, which is what lets a running app notice a
  * deploy at all. Bumping this constant by hand leaves those two behind.
  */
-const CACHE = 'eventually-v334';
+const CACHE = 'eventually-v335';
 const ASSETS = [
   './', './index.html', './styles/main.css', './config.js',
   // The organiser's page. Precached too: it is a real page of the app (the publish form
@@ -35,7 +35,7 @@ const ASSETS = [
   // script out means an organiser who opens it offline gets the page with a panel that
   // can never mount. (It degrades politely rather than erroring — but "Unavailable right
   // now" on a page we deliberately cached for offline use is our bug, not the network's.)
-  './src/aihost.js', './src/tour.js', './src/updates.js', './src/coordinator.js', './src/share.js', './src/eventcast.js', './src/app.js',
+  './src/aihost.js', './src/tour.js', './src/updates.js', './src/coordinator.js', './src/share.js', './src/eventcast.js', './src/cards.js', './src/app.js',
   './manifest.webmanifest', './assets/icon.svg'
 ];
 

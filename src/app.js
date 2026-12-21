@@ -18,6 +18,11 @@
   const M = window.EventuallyMonetize;
   const A = window.EventuallyAuth;
   const S = window.EventuallySubscriptions;   // provider-agnostic subscription/trial service
+  /* THE NEW DESIGN, behind its switch (index.html <head>, /test/). null for everyone
+     who has not opened /test — and then every `if (CARDS)` below is skipped and the
+     app behaves exactly as it did. Wired in initCards() further down. */
+  const CARDS = (document.documentElement.classList.contains('ui-cards') && window.EventuallyCards) || null;
+  let cardsTapPoint = null;                    // where a spike was tapped — the card grows from there
   let subState = null;                         // last my_subscription() result (null = unknown / RPCs not deployed / anon)
   const authReal = !!(A && A.enabled);
   // With real auth on, signed-in state comes ONLY from a live Supabase session
@@ -273,6 +278,7 @@
    * loaded — waiting half a second on a tap would be worse than the bug — and fills
    * in when the box lands. */
   globe.onMarkerClick = function (id) {
+    if (CARDS) cardsTapPoint = spikePoint(id);
     openPlace(id, null, { dwell: true });
     hydrateCluster(id);
   };
@@ -294,7 +300,7 @@
         if (activeClusterId !== id) return;              // user moved on; leave them alone
         D.mergeEvents(evs); markMine();
         globe.setClusters(D.getClusters()); refreshMarkers(); updateStats();
-        if (!place.classList.contains('open')) return;   // panel closed meanwhile
+        if (!place.classList.contains('open') && !(CARDS && CARDS.isOpen())) return;   // panel closed meanwhile
         const near = clusterForSearch({ city: wantCity, lat: wantLat, lon: wantLon });
         if (near && near.cluster && near.km <= NEAR_OPEN_KM) openPlace(near.cluster.id);
       })
@@ -613,7 +619,7 @@
     // Admin-tunable delivery for the free browser voice (rate/pitch).
     getVoiceSettings: function () { return RT.hostVoice || {}; },
     // "Back to my area" — return the Host (and the map) to the user's home location.
-    onHomeReset: function () { backToMyArea(); },
+    onHomeReset: function () { if (CARDS) cardsHome(); else backToMyArea(); },
     // Mute/unmute the music bed only (narration keeps playing). Persisted.
     initialMuted: musicMuted,
     onMuteToggle: function () {
@@ -1122,6 +1128,12 @@
     activeClusterId = clusterId; focusEventId = focusId || null;
     placeCat = 'all'; placeSort = 'soon'; placeExpanded = !!focusId;   // expand if jumping to a specific event
     const all = visibleEvents(c), n = all.length;
+    if (CARDS) {                               // new design: the swipe-up card instead of the side list
+      const origin = cardsTapPoint; cardsTapPoint = null; focusEventId = null;
+      CARDS.open({ key: cardsKey(c), events: sortEvents(all, 'soon'), focusId: focusId || null, origin: origin });
+      all.forEach(function (e) { e.clicks++; });
+      return;
+    }
     place.querySelector('.place-city').textContent = c.city;
     place.querySelector('.place-count').textContent =
       n + ' event' + (n === 1 ? '' : 's') + ' · ' +
@@ -1139,6 +1151,14 @@
     const city = o.city || 'This area';
     setActiveBriefingLocation({ city: o.city || null, lat: +o.lat, lon: +o.lon });
     activeClusterId = null; focusEventId = null;
+    if (CARDS) {
+      CARDS.open({ key: 'empty:' + city, events: [], empty:
+        '<strong>No events in ' + esc(city) + ' today</strong>' +
+        '<span>We don\'t have anything listed here yet. Try somewhere else on the globe.</span>' +
+        (near ? '<button type="button" class="cc-near" data-near="' + esc(near.cluster.id) + '">Explore nearest events →' +
+          '<em>' + esc(near.cluster.city) + ' · ' + Math.round(near.km).toLocaleString() + ' km away</em></button>' : '') });
+      return;
+    }
     place.querySelector('.place-city').textContent = city;
     place.querySelector('.place-count').textContent = 'No events today';
     place.querySelector('.place-tools').innerHTML = '';
@@ -1158,6 +1178,7 @@
     place.classList.add('open');
   }
   function rerenderPlace() {
+    if (CARDS) { if (activeClusterId && CARDS.isOpen()) openPlace(activeClusterId); return; }
     if (activeClusterId && place.classList.contains('open')) { buildPlaceTools(clusterById(activeClusterId)); renderPlaceList(); }
   }
   place.querySelector('.place-tools').addEventListener('change', function (e) {
@@ -2006,7 +2027,13 @@
       return;
     }
     const act = e.target.closest('[data-act]'); if (!act) return;
-    const ev = D.getById(activeEventId);
+    eventAction(act, D.getById(activeEventId));
+  });
+  /* Like / Going / Save / Share on ONE event. Shared by the event panel above and the
+     new swipe-up cards (src/cards.js), so both behave identically — same sign-in
+     prompts, same toasts, same saved list. Moved out of the click handler unchanged. */
+  function eventAction(act, ev) {
+    if (!ev) return;
     /* SHARE needs no account — passing a link on is the last thing to put a sign-in in
        front of. Phones get the system share sheet (WhatsApp, Messages, copy link …) with
        the page's link; anything without one (most desktops) opens the page itself in a
@@ -2069,7 +2096,100 @@
       }
       refreshMarkers();
     });
-  });
+  }
+
+  /* ---------- the new design's card (behind the switch; see src/cards.js) ----------
+     Everything here is reached only through `if (CARDS)`. The card asks this file
+     for the facts (dates in the venue's zone, the /go ticket link, the like/save
+     buttons) so it can never drift from what the event panel says. */
+  function cardsKey(c) {
+    return String(c.city || '').toLowerCase() + '|' + (+c.lat).toFixed(1) + ',' + (+c.lon).toFixed(1);
+  }
+  // Where on screen a spike was tapped, in page pixels — the card grows out of it.
+  function spikePoint(id) {
+    const c = clusterById(id); if (!c) return null;
+    const pt = c._spikeTop || c._screen; if (!pt) return null;
+    const r = document.getElementById('globe').getBoundingClientRect();
+    return { x: r.left + pt.x, y: r.top + pt.y };
+  }
+  function cardView(ev) {
+    const TZ = window.EventuallyTZ, zone = ev.timezone || null;
+    const inZone = function (d, o) { return (TZ && zone) ? TZ.format(d, zone, o) : d.toLocaleString(undefined, o); };
+    const type = D.typeForDate(ev, selectedDate);
+    let ticket = null;
+    if (ev.is_native) {
+      if (ev.collectRegistrations) ticket = { label: 'Register', href: null };
+      else if (ev.ticketUrl || ev.hasTicket) ticket = { label: 'Book now ↗', href: ticketUrl(ev) };
+    } else if (ev.ticketUrl || ev.hasTicket) {
+      // Same honesty rule as the event panel: "Get tickets" only where something is sold.
+      const ticketed = (ev.sources || []).some(function (s) { return s.price != null; }) ||
+        /ticketmaster|ticketweb|axs|stubhub|dice/i.test(String(ev.source || '') + ' ' + (ev.sources || []).map(function (s) { return s.source || ''; }).join(' '));
+      ticket = { label: ticketed ? 'Get tickets ↗' : 'View event ↗', href: ticketUrl(ev) };
+    }
+    const startMs = type === 'upcoming' ? ev.date.getTime() : 0;
+    return {
+      id: ev.id, name: ev.name, category: ev.category, color: ev.categoryColor, image: ev.image || null,
+      shortDate: inZone(ev.date, { weekday: 'short', month: 'short', day: 'numeric' }),
+      longDate: inZone(ev.date, { weekday: 'long', month: 'long', day: 'numeric' }),
+      time: ev.timeTbc ? 'Time TBC' : inZone(ev.date, { hour: 'numeric', minute: '2-digit' }),
+      city: ev.city || '', place: ev.venue || '', address: ev.address || '',
+      live: type === 'live', startMs: startMs, cdText: startMs ? '⏳ ' + fmtCountdown(startMs - Date.now()) : '',
+      desc: ev.description || '', ticket: ticket
+    };
+  }
+  // The same four buttons as the event panel, with the same spans eventAction() updates.
+  function cardActionsHTML(ev) {
+    const saved = P.isSaved(ev.id);
+    return '' +
+      '<button type="button" class="ev-like cc-act' + (ev.userLiked ? ' on' : '') + '" data-act="like" aria-pressed="' + (ev.userLiked ? 'true' : 'false') + '"' +
+        ' aria-label="' + (ev.userLiked ? 'Remove like' : 'Like this event') + '"><span class="ic" aria-hidden="true">♥</span><span class="lbl">Like</span><span class="n">' + (ev.likes > 0 ? ev.likes.toLocaleString() : '') + '</span></button>' +
+      '<button type="button" class="ev-attend cc-act' + (ev.userAttending ? ' on' : '') + '" data-act="attend" aria-pressed="' + (ev.userAttending ? 'true' : 'false') + '"' +
+        ' aria-label="' + (ev.userAttending ? "I'm no longer going" : "I'm going") + '"><span class="ic" aria-hidden="true">✓</span><span class="lbl">Going</span><span class="n">' + (ev.attending > 0 ? ev.attending.toLocaleString() : '') + '</span></button>' +
+      '<button type="button" class="ev-save cc-act' + (saved ? ' on' : '') + '" data-act="save" aria-pressed="' + (saved ? 'true' : 'false') + '"' +
+        ' aria-label="' + (saved ? 'Remove from saved' : 'Save this event') + '"><span class="ic" aria-hidden="true">' + (saved ? '★' : '☆') + '</span><span class="lbl">' + (saved ? 'Saved' : 'Save') + '</span></button>' +
+      (ev.is_native
+        ? '<button type="button" class="ev-share cc-act" data-act="share" hidden aria-label="Share this event\'s page"><span class="ic" aria-hidden="true">↗</span><span class="lbl">Share</span></button>'
+        : '');
+  }
+  // Opened from a search for ONE event: show it first, with the rest of its city behind it.
+  function cardsOpenEvent(id) {
+    const ev = D.getById(id); if (!ev) return;
+    const near = clusterForSearch({ city: ev.city, lat: ev.lat, lon: ev.lon });
+    if (near && near.cluster && near.km <= NEAR_OPEN_KM) { openPlace(near.cluster.id, id); return; }
+    setActiveBriefingLocation({ city: ev.city || null, lat: ev.lat, lon: ev.lon });
+    CARDS.open({ key: 'ev:' + id, events: [ev] });
+  }
+  // The circled house: sinks the card; with no card up, it is the old "back to my area".
+  function cardsHome() {
+    if (CARDS.isOpen()) { CARDS.close(); return; }
+    if (isExploringNow()) backToMyArea();
+  }
+  function initCards() {
+    if (!CARDS) return;
+    CARDS.init({
+      view: cardView,
+      actionsHTML: cardActionsHTML,
+      get: function (id) { return D.getById(id); },
+      ensureImages: ensureImages,
+      onAction: function (btn, id) { eventAction(btn, D.getById(id)); },
+      openDetails: function (id) { openEvent(id); },
+      onTicket: function (id) { const ev = D.getById(id); if (ev) { ev.clicks++; updateStats(); } },
+      onNear: function (id) { openPlace(id); },
+      onClosed: function () { activeClusterId = null; },
+      topInset: function () { const t = document.querySelector('.topbar'); return t ? t.getBoundingClientRect().bottom : 70; },
+      // Share appears only on native events once their page is known to exist (as in the panel).
+      afterRender: function (feed) {
+        const Sh = window.EventuallyShare; if (!Sh || !Sh.pathFor) return;
+        feed.querySelectorAll('.cc .ev-share').forEach(function (btn) {
+          const id = btn.closest('.cc').dataset.id;
+          Sh.pathFor(id).then(function (p) {
+            if (!p || !btn.isConnected) return;
+            btn.dataset.url = location.origin + p; btn.hidden = false;
+          }, function () {});
+        });
+      }
+    });
+  }
 
   /* ---------- search ---------- */
   const searchInput = document.getElementById('search');
@@ -2198,7 +2318,7 @@
       globe.flyTo(o.lat, o.lon);
       globe.setHighlight(o.lat, o.lon, { color: '#ff3b30', id: o.eventId });
       setTimeout(function () {
-        if (o.eventId && D.getById(o.eventId)) { openEvent(o.eventId); return; }
+        if (o.eventId && D.getById(o.eventId)) { if (CARDS) cardsOpenEvent(o.eventId); else openEvent(o.eventId); return; }
         // By name when we have one — see clusterForSearch().
         const near = clusterForSearch(o);
         // Only treat a cluster as "the place you searched" when it's genuinely close.
@@ -3487,12 +3607,15 @@
    * globe controls by the strip's height, and renaming the class across all of
    * them buys nothing. The strip is still 56px, so the offsets are still right. */
   function applyMonetization() {
-    document.body.classList.add('has-ad');
+    // New design: the quick links move into the menu, so the play bar drops to the
+    // bottom edge — which is exactly what leaving `has-ad` off does.
+    if (!CARDS) document.body.classList.add('has-ad');
     adbar.style.display = '';
     renderBottomBar();
     rerenderPlace();
   }
   applyMonetization();
+  initCards();
 
   /* ---------- ⋯ menu (consolidated nav) ---------- */
   const menuBtn = document.getElementById('nav-menu');
@@ -3519,6 +3642,8 @@
     // not a label, and renaming it would touch the dispatch for nothing.
     h += '<button class="dd-item" data-act="profile">Passport</button>';
     h += '<button class="dd-item" data-act="saved">Calendar &amp; Saved <span class="dd-badge">' + p.saved.length + '</span></button>';
+    // New design: the bottom bar is gone, so Add Event lives here (Calendar and Help already do).
+    if (CARDS) h += '<button class="dd-item" data-act="publish">Add Event</button>';
     // "Publish an Event" has moved to the bottom bar, where it is the boldest thing
     // on screen and reachable from every state (verified: it stays hittable with the
     // event drawer and profile open on a 375px phone). Help Centre deliberately
@@ -3542,7 +3667,11 @@
        Stripe portal) and "Cancel Plus" (trial). Hiding the item once you had Plus left
        members with no route to cancel. Found in the first sandbox purchase, 2026-12-06. */
     else h += '<button class="dd-item" data-act="plus">' + (p.plus ? 'Manage Plus' : 'Get Eventually Plus') + '</button>';
+    // The desktop footer (Privacy · Terms) has no room beside the lowered play bar below
+    // 1440px, so the new design keeps both one tap away here.
+    if (CARDS) h += '<button class="dd-item" data-act="privacy">Privacy</button><button class="dd-item" data-act="terms">Terms</button>';
     if (user) h += '<div class="dd-sep"></div><button class="dd-item dd-muted" data-act="signout">Sign Out</button>';
+    if (CARDS) h += '<div class="dd-sep"></div><button class="dd-item dd-muted" data-act="classic">Back to the current design</button>';
     dropdown.innerHTML = h;
   }
   function openMenu() { buildDropdown(); dropdown.classList.add('show'); menuBtn.setAttribute('aria-expanded', 'true'); }
@@ -3565,6 +3694,10 @@
     else if (act === 'help') openHelp();
     else if (act === 'browse') location.href = '/browse/';
     else if (act === 'about') location.href = 'about.html';
+    else if (act === 'publish') { track('publish_open'); goPublish(); }
+    else if (act === 'privacy') window.open('privacy.html', '_blank', 'noopener');
+    else if (act === 'terms') window.open('terms.html', '_blank', 'noopener');
+    else if (act === 'classic') location.href = '/?ui=classic';
     // The menu now opens the Advertise PAGE rather than the enquiry form: a business
     // arriving cold needs to know what's on offer before being asked for its details.
     // The form is one tap further on (the page's CTA is /?advertise=1 → openContact),

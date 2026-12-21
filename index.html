@@ -4,6 +4,24 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#F4ECE2" />
+  <script>
+    /* THE NEW-DESIGN SWITCH (test zone, 2026-12-20). Per device, off by default.
+       eventually-app.com/test → ?ui=cards turns the swipe-up cards on for this browser;
+       ?ui=classic turns them off. Everyone else gets today's app, unchanged — every
+       new rule is scoped under html.ui-cards and src/cards.js does nothing without it.
+       In <head> so the class is there before the first paint (no flash of the old bar). */
+    (function () {
+      try {
+        var m = /[?&]ui=(cards|classic)\b/.exec(location.search);
+        if (m) {
+          if (m[1] === 'cards') localStorage.setItem('eventually.ui', 'cards');
+          else localStorage.removeItem('eventually.ui');
+          history.replaceState(null, '', location.pathname + location.search.replace(/([?&])ui=(cards|classic)&?/, '$1').replace(/[?&]$/, '') + location.hash);
+        }
+        if (localStorage.getItem('eventually.ui') === 'cards') document.documentElement.classList.add('ui-cards');
+      } catch (e) {}
+    })();
+  </script>
   <title>Eventually — the event directory where good things land</title>
   <meta name="description" content="The event directory where good things land — eventually." />
 
@@ -278,7 +296,7 @@
     /* Build stamp. Must match sw.js CACHE and version.json — `node tools/bump-version.js`
        keeps all three in step. This is how a running app knows a newer one exists.
        It stays inline because this file is the one the bump script rewrites. */
-    window.EVENTUALLY_BUILD = 'v334';
+    window.EVENTUALLY_BUILD = 'v335';
   </script>
   <!-- Backend config, shared with publish.html so there is one copy of it. Safe to
        commit: the anon key is a PUBLIC key, protected by row-level security.
@@ -313,6 +331,7 @@
   <script src="src/updates.js"></script>
   <script src="src/weather.js"></script>
   <script src="src/share.js"></script>
+  <script src="src/cards.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>
